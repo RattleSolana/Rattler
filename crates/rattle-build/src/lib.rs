@@ -16,6 +16,7 @@ pub const STD: &[(&str, &str)] = &[
     ("token.rt", include_str!("../../../std/rattle/token.rt")),
     ("math.rt", include_str!("../../../std/rattle/math.rt")),
     ("logging.rt", include_str!("../../../std/rattle/logging.rt")),
+    ("sysvar.rt", include_str!("../../../std/rattle/sysvar.rt")),
 ];
 
 /// Reads a program's files: from disk, or, for a `rattle/` file next to the

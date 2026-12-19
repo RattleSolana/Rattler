@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* Standard library: `token_transfer_checked` and `token_mint_to_checked`,
+  for SPL Token or Token-2022; `rattle::sysvar` reads the clock (slot,
+  epoch, Unix time) and rent (the rent-exempt minimum) from their accounts.
+  Tested in the VM against both token programs and the runtime's sysvars.
+
 * `rattle upgrade` (deploy, but only over a program already deployed),
   `rattle idl`, `rattle keys`, `rattle clean` (keeps the program keypair)
   and `rattle doctor`. A mistyped command gets a suggestion, and errors and

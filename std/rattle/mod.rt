@@ -13,10 +13,12 @@
 // Modules:
 //   accounts  the input: accounts, their checks, instruction data, program id
 //   pda       program addresses: seeds, finding, checking
-//   cpi       calls to other programs: system, SPL Token, associated tokens
+//   cpi       calls to other programs: system, SPL Token and Token-2022,
+//             associated tokens
 //   token     SPL Token's mint and token account layouts
 //   math      u128 multiply-divide with rounding, basis points, min/max
 //   logging   labelled logs
+//   sysvar    the clock and rent, from their sysvar accounts
 //
 // The heap (0x3_0000_0000, 32 KiB) is shared: this library uses its first
 // 2 KiB (HEAP .. HEAP + 2048) for the structures that calls to other
@@ -29,6 +31,7 @@ pub mod cpi;
 pub mod token;
 pub mod math;
 pub mod logging;
+pub mod sysvar;
 
 /// The heap's address, as the runtime maps it for every program.
 pub const HEAP: u64 = 0x3_0000_0000;

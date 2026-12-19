@@ -1,0 +1,82 @@
+// ---------------------------------------------------------------------------
+// rattle::sysvar: the clock and rent, read from their sysvar accounts.
+//
+// Pass the sysvar account to the instruction, then read it:
+//
+//   let clock = account(input, 3);
+//   if !sysvar::is_clock(clock) { return WRONG_SYSVAR; }
+//   let now = sysvar::unix_timestamp(clock);
+//
+// For the slot alone there's the `sol::slot()` builtin, which needs no
+// account.
+// ---------------------------------------------------------------------------
+
+use sol::*;
+use super::accounts::*;
+
+/// The clock sysvar's address (SysvarC1ock11111111111111111111111111111111).
+pub fn clock_id() -> u64 {
+    b"\x06\xa7\xd5\x17\x18\xc7\x74\xc9\x28\x56\x63\x98\x69\x1d\x5e\xb6\x8b\x5e\xb8\xa3\x9b\x4b\x6d\x5c\x73\x55\x5b\x21\x00\x00\x00\x00".as_ptr()
+}
+
+/// The rent sysvar's address (SysvarRent111111111111111111111111111111111).
+pub fn rent_id() -> u64 {
+    b"\x06\xa7\xd5\x17\x19\x2c\x5c\x51\x21\x8c\xc9\x4c\x3d\x4a\xf1\x7f\x58\xda\xee\x08\x9b\xa1\xfd\x44\xe3\xdb\xd9\x8a\x00\x00\x00\x00".as_ptr()
+}
+
+/// Whether `a` is the clock sysvar, with its 40 bytes.
+pub fn is_clock(a: &Account) -> bool {
+    key_is(a, clock_id()) && has_data(a, 40)
+}
+
+/// Whether `a` is the rent sysvar, with its 17 bytes.
+pub fn is_rent(a: &Account) -> bool {
+    key_is(a, rent_id()) && has_data(a, 17)
+}
+
+// The clock's layout: slot u64, epoch_start_timestamp i64, epoch u64,
+// leader_schedule_epoch u64, unix_timestamp i64.
+
+/// The clock's slot.
+pub fn clock_slot(clock: &Account) -> u64 {
+    load_u64(data(clock))
+}
+
+/// The clock's epoch.
+pub fn epoch(clock: &Account) -> u64 {
+    load_u64(data(clock) + 16)
+}
+
+/// The clock's Unix time in seconds. It is an i64 in the sysvar; any time
+/// after 1970 reads the same as a u64.
+pub fn unix_timestamp(clock: &Account) -> u64 {
+    load_u64(data(clock) + 32)
+}
+
+// The rent's layout: lamports_per_byte_year u64, exemption_threshold f64,
+// burn_percent u8.
+
+/// The lamports an account of `space` bytes needs to be rent-exempt, by the
+/// rent sysvar `rent`: (128 + space) * lamports_per_byte_year * threshold.
+/// The threshold is an f64 in the sysvar (2.0 on every cluster today); a
+/// whole-number threshold is read exactly, and any other stops the program
+/// rather than guess.
+pub fn minimum_balance(rent: &Account, space: u64) -> u64 {
+    let per_byte_year = load_u64(data(rent));
+    let bits = load_u64(data(rent) + 8);
+    let exponent = (bits >> 52) & 0x7ff;
+    let fraction = bits & 0xf_ffff_ffff_ffff;
+    // A whole number from 1 to 2^52: exponent 1023 + e, and the low 52 - e
+    // fraction bits zero.
+    if bits >> 63 != 0 || exponent < 1023 || exponent > 1023 + 52 {
+        log("rent: the exemption threshold isn't a whole number");
+        abort();
+    }
+    let e = exponent - 1023;
+    if fraction & ((1 << (52 - e)) - 1) != 0 {
+        log("rent: the exemption threshold isn't a whole number");
+        abort();
+    }
+    let threshold = ((1 << 52) | fraction) >> (52 - e);
+    (128 + space) * per_byte_year * threshold
+}

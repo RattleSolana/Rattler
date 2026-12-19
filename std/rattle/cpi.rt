@@ -63,6 +63,11 @@ pub fn ata_program_id() -> u64 {
     b"\x8c\x97\x25\x8f\x4e\x24\x89\xf1\xbb\x3d\x10\x29\x14\x8e\x0d\x83\x0b\x5a\x13\x99\xda\xff\x10\x84\x04\x8e\x7b\xd8\xdb\xe9\xf8\x59".as_ptr()
 }
 
+/// Token-2022's id (TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb).
+pub fn token_2022_program_id() -> u64 {
+    b"\x06\xdd\xf6\xe1\xee\x75\x8f\xde\x18\x42\x5d\xbc\xe4\x6c\xcd\xda\xb6\x1a\xfc\x4d\x83\xb9\x0d\x27\xfe\xbd\xf9\x28\xd8\xa1\x8b\xfc".as_ptr()
+}
+
 // ------------------------------------------------------------- low level
 
 /// Fills account meta `slot`: the key at `key`, and its flags.
@@ -202,6 +207,62 @@ pub fn token_burn(source: &Account, mint: &Account, authority: &Account, token: 
 /// `source`.
 pub fn token_approve(source: &Account, delegate: &Account, owner: &Account, token: &Account, amount: u64, n_seeds: u64) -> u64 {
     token_amount_call(4, source, delegate, false, owner, token, amount, n_seeds)
+}
+
+// ------------------------------------------- SPL Token or Token-2022
+
+/// Whether `token` is SPL Token or Token-2022: the programs whose
+/// "checked" instructions below take the same accounts and data.
+pub fn is_token_program(token: &Account) -> bool {
+    is_program(token, token_program_id()) || is_program(token, token_2022_program_id())
+}
+
+/// The "checked" shape: tag, u64 amount, u8 decimals; the token program
+/// refuses the call if `decimals` isn't the mint's. Accounts: up to four,
+/// the last one the signing authority.
+fn token_checked_call(tag: u8, n: u64, a: &Account, b: &Account, c: &Account, authority: &Account, token: &Account, amount: u64, decimals: u8, n_seeds: u64) -> u64 {
+    if !is_token_program(token) {
+        return WRONG_PROGRAM;
+    }
+    store_u8(DATA, tag);
+    store_u64(DATA + 1, amount);
+    store_u8(DATA + 9, decimals);
+    // transfer_checked: [source w, mint, destination w, authority s]
+    // mint_to_checked:  [mint w, destination w, authority s]
+    if n == 4 {
+        meta_of(0, a, true, false);
+        meta_of(1, b, false, false);
+        meta_of(2, c, true, false);
+        meta_of(3, authority, false, true);
+        info(0, a);
+        info(1, b);
+        info(2, c);
+        info(3, authority);
+        info(4, token);
+        return call(key(token), 4, 10, 5, n_seeds);
+    }
+    meta_of(0, a, true, false);
+    meta_of(1, b, true, false);
+    meta_of(2, authority, false, true);
+    info(0, a);
+    info(1, b);
+    info(2, authority);
+    info(3, token);
+    call(key(token), 3, 10, 4, n_seeds)
+}
+
+/// Moves `amount` tokens of `mint` (with `decimals`) from `source` to
+/// `destination`, through SPL Token or Token-2022, whichever `token` is.
+/// With Token-2022, a mint with a transfer fee delivers less than `amount`
+/// and one with a transfer hook needs more accounts: this call fails then.
+pub fn token_transfer_checked(source: &Account, mint: &Account, destination: &Account, authority: &Account, token: &Account, amount: u64, decimals: u8, n_seeds: u64) -> u64 {
+    token_checked_call(12, 4, source, mint, destination, authority, token, amount, decimals, n_seeds)
+}
+
+/// Mints `amount` new tokens of `mint` (with `decimals`) to `destination`,
+/// through SPL Token or Token-2022.
+pub fn token_mint_to_checked(mint: &Account, destination: &Account, authority: &Account, token: &Account, amount: u64, decimals: u8, n_seeds: u64) -> u64 {
+    token_checked_call(14, 3, mint, destination, destination, authority, token, amount, decimals, n_seeds)
 }
 
 /// Initializes `mint` (already created with 82 bytes, owned by SPL Token)

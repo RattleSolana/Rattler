@@ -332,3 +332,89 @@ fn move_lamports_between_accounts() {
     // From an account this program doesn't own: the runtime refuses.
     assert!(t.run(&[14, 1_000], vec![AccountMeta::new(b, false), AccountMeta::new(a, false), AccountMeta::new(p, true)], &[]).is_err());
 }
+
+fn token_2022() -> Address {
+    Address::from_str("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb").unwrap()
+}
+
+/// A mint's 82 bytes: authority, supply, decimals, initialized, no freeze
+/// authority. The same base layout in SPL Token and Token-2022.
+fn mint_bytes(authority: &Address, supply: u64, decimals: u8) -> Vec<u8> {
+    let mut d = vec![0u8; 82];
+    d[0] = 1;
+    d[4..36].copy_from_slice(authority.as_ref());
+    d[36..44].copy_from_slice(&supply.to_le_bytes());
+    d[44] = decimals;
+    d[45] = 1;
+    d
+}
+
+/// A token account's 165 bytes: mint, owner, amount, initialized.
+fn token_account_bytes(mint: &Address, owner: &Address, amount: u64) -> Vec<u8> {
+    let mut d = vec![0u8; 165];
+    d[0..32].copy_from_slice(mint.as_ref());
+    d[32..64].copy_from_slice(owner.as_ref());
+    d[64..72].copy_from_slice(&amount.to_le_bytes());
+    d[108] = 1;
+    d
+}
+
+fn put(t: &mut T, owner: &Address, data: Vec<u8>) -> Address {
+    let a = Address::new_unique();
+    let lamports = t.svm.minimum_balance_for_rent_exemption(data.len());
+    t.svm.set_account(a, Account { lamports, data, owner: *owner, executable: false, rent_epoch: 0 }).unwrap();
+    a
+}
+
+/// transfer_checked and mint_to_checked through both token programs, with
+/// the decimals checked and a fake program refused.
+#[test]
+fn checked_token_calls_with_spl_token_and_token_2022() {
+    for program in [token(), token_2022()] {
+        let mut t = T::new();
+        let p = t.payer.pubkey();
+        let mint = put(&mut t, &program, mint_bytes(&p, 1000, 6));
+        let mine = put(&mut t, &program, token_account_bytes(&mint, &p, 1000));
+        let theirs = put(&mut t, &program, token_account_bytes(&mint, &Address::new_unique(), 0));
+        let transfer = |amount, decimals, prog: Address| {
+            (vec![15, amount, decimals], vec![
+                AccountMeta::new(mine, false),
+                AccountMeta::new_readonly(mint, false),
+                AccountMeta::new(theirs, false),
+                AccountMeta::new_readonly(p, true),
+                AccountMeta::new_readonly(prog, false),
+            ])
+        };
+        let (d, a) = transfer(300, 6, program);
+        t.run(&d, a, &[]).unwrap();
+        assert_eq!((u64_at(&t.data(&mine), 64), u64_at(&t.data(&theirs), 64)), (700, 300), "{program}");
+        // The wrong decimals: the token program refuses.
+        let (d, a) = transfer(1, 9, program);
+        assert!(t.run(&d, a, &[]).is_err());
+        // Not a token program: refused before any call.
+        let (d, a) = transfer(1, 6, system());
+        let err = t.run(&d, a, &[]).unwrap_err();
+        assert!(err.contains("Custom(4294901761)"), "{err}");
+        // mint_to_checked: supply and balance grow.
+        let mint_to = vec![AccountMeta::new(mint, false), AccountMeta::new(theirs, false), AccountMeta::new_readonly(p, true), AccountMeta::new_readonly(program, false)];
+        t.run(&[16, 50, 6], mint_to, &[]).unwrap();
+        assert_eq!((u64_at(&t.data(&mint), 36), u64_at(&t.data(&theirs), 64)), (1050, 350), "{program}");
+    }
+}
+
+/// The clock and rent sysvars, read from their accounts, agree with the
+/// runtime's own values.
+#[test]
+fn sysvars_read_from_their_accounts() {
+    let mut t = T::new();
+    t.svm.warp_to_slot(1234);
+    let clock = Address::from_str("SysvarC1ock11111111111111111111111111111111").unwrap();
+    let rent = Address::from_str("SysvarRent111111111111111111111111111111111").unwrap();
+    let c: solana_clock::Clock = t.svm.get_sysvar();
+    let logs = t.run(&[17, 200], vec![AccountMeta::new_readonly(clock, false), AccountMeta::new_readonly(rent, false)], &[]).unwrap();
+    let want = logged([c.slot, c.epoch, c.unix_timestamp as u64, t.svm.minimum_balance_for_rent_exemption(200), c.slot]);
+    assert!(has(&logs, &want), "{want}\n{logs:#?}");
+    // The accounts swapped: refused.
+    let err = t.run(&[17, 200], vec![AccountMeta::new_readonly(rent, false), AccountMeta::new_readonly(clock, false)], &[]).unwrap_err();
+    assert!(err.contains("Custom(108)"), "{err}");
+}

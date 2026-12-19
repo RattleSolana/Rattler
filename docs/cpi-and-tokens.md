@@ -31,6 +31,39 @@ With `n_seeds = 0` the authority signs the transaction itself; with a
 program address as authority, set its seeds first and pass their count
 (see [Program addresses](pdas.md)).
 
+## Token-2022, or either token program
+
+The "checked" calls take the mint's decimals, which the token program
+checks, and work with SPL Token or Token-2022, whichever program account
+you pass (anything else is refused with `WRONG_PROGRAM`):
+
+```rust
+token_transfer_checked(source, mint, destination, authority, token, amount, decimals, n_seeds)
+token_mint_to_checked(mint, destination, authority, token, amount, decimals, n_seeds)
+is_token_program(token)   // SPL Token or Token-2022
+```
+
+With Token-2022, a mint with a transfer fee delivers less than `amount`,
+and one with a transfer hook needs more accounts than these calls pass, so
+they fail with it. Check the mint's extensions if your program accepts any
+Token-2022 mint.
+
+## Sysvars
+
+`rattle::sysvar` reads the clock and rent from their sysvar accounts,
+passed to the instruction:
+
+```rust
+let clock = account(input, 3);
+if !sysvar::is_clock(clock) { return WRONG_SYSVAR; }
+let now = sysvar::unix_timestamp(clock);          // also clock_slot, epoch
+let rent = account(input, 4);
+if !sysvar::is_rent(rent) { return WRONG_SYSVAR; }
+let lamports = sysvar::minimum_balance(rent, 165); // rent-exempt minimum
+```
+
+`sol::slot()` gives the slot with no account.
+
 ## Associated token accounts
 
 ```rust

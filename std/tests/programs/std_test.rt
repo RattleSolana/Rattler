@@ -12,6 +12,7 @@ use rattle::cpi::*;
 use rattle::token::*;
 use rattle::math::*;
 use rattle::logging::*;
+use rattle::sysvar;
 
 fn word(data: u64, i: u64) -> u64 {
     load_u64(data + 8 * i)
@@ -145,6 +146,26 @@ fn entrypoint(input: u64) -> u64 {
         log_u64(bump as u64, 0, 0, 0, 0);
         if !pda::is_with_bump(account(input, 0), 2, bump, program) { return 106; }
         if pda::is_with_bump(account(input, 0), 2, bump - 1, program) { return 107; }
+        return 0;
+    }
+    if tag == 15 {
+        // [source w, mint, destination w, authority s, token program]:
+        // transfer_checked word 1 tokens, with decimals word 2
+        return token_transfer_checked(account(input, 0), account(input, 1), account(input, 2), account(input, 3), account(input, 4), word(data, 1), word(data, 2) as u8, 0);
+    }
+    if tag == 16 {
+        // [mint w, destination w, authority s, token program]:
+        // mint_to_checked word 1 tokens, with decimals word 2
+        return token_mint_to_checked(account(input, 0), account(input, 1), account(input, 2), account(input, 3), word(data, 1), word(data, 2) as u8, 0);
+    }
+    if tag == 17 {
+        // [clock, rent]: log the clock, and the rent-exempt minimum for
+        // word 1 bytes
+        let clock = account(input, 0);
+        let rent = account(input, 1);
+        if !sysvar::is_clock(clock) { return 108; }
+        if !sysvar::is_rent(rent) { return 109; }
+        log_u64(sysvar::clock_slot(clock), sysvar::epoch(clock), sysvar::unix_timestamp(clock), sysvar::minimum_balance(rent, word(data, 1)), slot());
         return 0;
     }
     if tag == 14 {
