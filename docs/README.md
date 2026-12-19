@@ -28,6 +28,7 @@ Rattler is the framework for writing Solana programs in Rattle: the
 | [Testing](testing.md) | tests in Solana's VM with litesvm, and attack tests |
 | [Deploying and verifying](deploying-and-verifying.md) | devnet, upgrades, and proving a deployed program is your source |
 | [Clients and the IDL](clients.md) | the IDL the compiler writes, and the TypeScript client made from it |
+| [Security model](security-model.md) | what the generated checks guarantee, and what is left to you |
 
 ## Background
 
