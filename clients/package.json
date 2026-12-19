@@ -1,0 +1,8 @@
+{
+  "name": "rattler-clients-test",
+  "private": true,
+  "type": "module",
+  "description": "Checks the TypeScript clients `rattle client` generates, against @solana/web3.js",
+  "scripts": { "test": "node --experimental-strip-types test.mjs" },
+  "dependencies": { "@solana/web3.js": "1.98.4" }
+}
