@@ -248,6 +248,14 @@ struct Swap {
     token_program: Account,
 }
 
+/// The pool's vaults a swap pays into and out of, in that order.
+fn vaults_for(p: &Pool, a_to_b: bool) -> (u64, u64) {
+    if a_to_b {
+        return (p.vault_a.as_ptr(), p.vault_b.as_ptr());
+    }
+    (p.vault_b.as_ptr(), p.vault_a.as_ptr())
+}
+
 /// Sells `amount_in` of A for B (or B for A); fails if that would give less
 /// than `min_out`.
 #[instruction(3)]
@@ -259,13 +267,7 @@ fn swap(a: &Swap, amount_in: u64, min_out: u64, a_to_b: bool) -> u64 {
     let vault_in = adopt(a.vault_in as u64);
     let vault_out = adopt(a.vault_out as u64);
     let token = adopt(a.token_program as u64);
-    let p = a.pool;
-    let mut want_in = p.vault_b.as_ptr();
-    let mut want_out = p.vault_a.as_ptr();
-    if a_to_b {
-        want_in = p.vault_a.as_ptr();
-        want_out = p.vault_b.as_ptr();
-    }
+    let (want_in, want_out) = vaults_for(a.pool, a_to_b);
     if !key_eq(key(vault_in), want_in) || !key_eq(key(vault_out), want_out) {
         return AmmError::WrongVault;
     }
