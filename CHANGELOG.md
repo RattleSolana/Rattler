@@ -13,6 +13,19 @@
   save from `rattle fmt`.
 * `rattle idl --format anchor`: the IDL in Anchor's format (spec 0.1.0),
   from the compiler, for Codama and Anchor's client generators.
+* Generated clients take every argument type the compiler does, encoded as
+  Borsh encodes them: `string`, bytes, `Option<T>` (`T | null`), `Vec<T>`
+  and struct arguments (the client exports each struct's interface and
+  `encode<Struct>`), besides `Pubkey` and `[u8; N]`. A seed from a string
+  or bytes argument is its contents. `clients/args` checks them in Solana's
+  VM against a program made of the compiler's own argument tests: what the
+  program decodes is what those tests expect, and the bytes are the
+  `borsh` crate's.
+* `rattle build` prints the compiler's warnings, such as a store into the
+  memory its generated code uses (`0x3_0000_7000` to `0x3_0000_8000`).
+* `rattle doctor` looks for a standalone compiler, `rattlec`, or
+  `rattle-svm`, its name before v0.4.0. It's optional: `rattle` has the
+  compiler built in.
 * `rattle new --template blank`: the start of a program built from
   requirements, with every piece wired together and passing around a
   small example. It has `spec.md` (requirements with ids the code and
@@ -26,6 +39,15 @@
 
 ### Changes
 
+* On rattlec e85e6f5 (main, ahead of v0.4.0): the compiler's crate is
+  `rattlec` now, and the docs call it that. Its instruction arguments
+  are Borsh's layout, decoded strictly (data that is too short, too long
+  or malformed is refused with 101), which costs simple instructions about
+  20 compute units; every template's bench baseline is re-saved.
+* The multisig template's `propose(index, data)` takes the call's data
+  as bytes (at most 64), not a length and four u128 words. A test checks
+  that 65 bytes are refused. Projects made from the earlier template keep
+  the old interface.
 * The compiler's repository is now
   [RattleSolana/rattlec](https://github.com/RattleSolana/rattlec) (the old
   address redirects): the dependency, the lockfiles and the docs point

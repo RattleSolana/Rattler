@@ -2,23 +2,23 @@
   "instructions": {
     "add": {
       "calls": 142,
-      "max": 271,
-      "median": 271,
-      "min": 271
+      "max": 291,
+      "median": 291,
+      "min": 291
     },
     "open": {
       "calls": 79,
-      "max": 12340,
-      "median": 6340,
-      "min": 4840
+      "max": 12328,
+      "median": 6328,
+      "min": 4828
     },
     "sub": {
       "calls": 61,
-      "max": 268,
-      "median": 268,
-      "min": 268
+      "max": 288,
+      "median": 288,
+      "min": 288
     }
   },
   "program": "{{name}}",
-  "size": 18864
+  "size": 19576
 }

@@ -14,18 +14,6 @@ function withAccounts(ix: TransactionInstruction, more: { pubkey: PublicKey; isW
   return ix;
 }
 
-/** A call's data as propose's four u128 arguments, little-endian. */
-function words(bytes: Uint8Array): { dataLen: number; data0: bigint; data1: bigint; data2: bigint; data3: bigint } {
-  const padded = new Uint8Array(64);
-  padded.set(bytes);
-  const w = (i: number) => {
-    let v = 0n;
-    for (let j = 15; j >= 0; j--) v = (v << 8n) | BigInt(padded[16 * i + j]);
-    return v;
-  };
-  return { dataLen: bytes.length, data0: w(0), data1: w(1), data2: w(2), data3: w(3) };
-}
-
 test("2 of 3 owners pay from the vault", () => {
   const { svm, programId } = setup();
   const owners = [funded(svm), funded(svm), funded(svm)];
@@ -45,7 +33,7 @@ test("2 of 3 owners pay from the vault", () => {
   const recipient = Keypair.generate().publicKey;
   const call = SystemProgram.transfer({ fromPubkey: vault, toPubkey: recipient, lamports: 1_000_000_000 });
   const callAccounts = [{ pubkey: call.programId, isWritable: false }, ...call.keys.map((k) => ({ pubkey: k.pubkey, isWritable: k.isWritable }))];
-  const p = send(svm, withAccounts(propose(programId, { proposer: owners[0].publicKey, multisig }, { index: 0n, ...words(call.data) }), callAccounts), [owners[0]]);
+  const p = send(svm, withAccounts(propose(programId, { proposer: owners[0].publicKey, multisig }, { index: 0n, data: call.data }), callAccounts), [owners[0]]);
   assert.ok(p.ok, p.ok ? "" : p.message);
   const [proposal] = findProposalAddress(programId, { multisig, index: 0n });
 

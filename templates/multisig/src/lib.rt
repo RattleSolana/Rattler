@@ -10,7 +10,7 @@
 //!
 //!   0  create(id, threshold)     [creator sw, multisig w @("multisig", creator, args.id), system program]
 //!                                 then the owners, 1 to 5
-//!   1  propose(index, data_len, data0..data3)
+//!   1  propose(index, data)
 //!                                 [proposer sw, multisig w, proposal w @("proposal", multisig, args.index),
 //!                                  vault @("vault", multisig), system program]
 //!                                 then the program to call, then the call's accounts, in order,
@@ -30,8 +30,8 @@
 //! an account may appear again (the vault, or the system program, say).
 //!
 //! A proposal's index is the multisig's count of proposals, so each has its
-//! own address. The data is four u128 arguments, little-endian, of which
-//! the first `data_len` bytes are the call's. Only the vault signs the
+//! own address. `data` is the call's instruction data, at most 64 bytes
+//! (a Borsh `bytes` argument: a u32 length, then the bytes). Only the vault signs the
 //! call: an account passed as a signer to `propose` isn't recorded as one.
 //! The owners and threshold are fixed at creation, and a proposal can't
 //! call this program.
@@ -224,10 +224,10 @@ struct Propose {
 }
 
 /// Proposes calling the program that follows the declared accounts, with
-/// the accounts after it and the first `data_len` bytes of data0..data3;
-/// the proposer approves it.
+/// the accounts after it and `data` as its instruction data; the proposer
+/// approves it.
 #[instruction(1)]
-fn propose(a: &Propose, index: u64, data_len: u8, data0: u128, data1: u128, data2: u128, data3: u128) -> u64 {
+fn propose(a: &Propose, index: u64, data: &[u8]) -> u64 {
     let proposer = adopt(a.proposer as u64);
     let proposal = adopt(a.proposal as u64);
     let system = adopt(a.system_program as u64);
@@ -243,7 +243,7 @@ fn propose(a: &Propose, index: u64, data_len: u8, data0: u128, data1: u128, data
         return MultisigError::WrongProgram;
     }
     let n = account_count() - PROPOSE_DECLARED - 1;
-    if n > CALL_ACCOUNTS || data_len as u64 > CALL_DATA {
+    if n > CALL_ACCOUNTS || data.len() > CALL_DATA {
         return MultisigError::CallTooBig;
     }
     let program = nth_account(PROPOSE_DECLARED);
@@ -269,6 +269,9 @@ fn propose(a: &Propose, index: u64, data_len: u8, data0: u128, data1: u128, data
             signer |= 1 << i;
         }
     }
+    // And the call's data, at USER_HEAP + 320, after the 8 keys.
+    let call_data = keys + 32 * CALL_ACCOUNTS;
+    memcpy(call_data, data.as_ptr(), data.len());
     store_u64(USER_HEAP, index);
     pda::seed(0, "proposal".as_ptr(), 8);
     pda::seed(1, a.multisig_info.key.as_ptr(), 32);
@@ -286,11 +289,8 @@ fn propose(a: &Propose, index: u64, data_len: u8, data0: u128, data1: u128, data
     memcpy(p.program.as_ptr(), USER_HEAP + 8, 32);
     memcpy(p.keys.as_ptr(), keys, 32 * n);
     p.index = index;
-    store_u128(p.data.as_ptr(), data0);
-    store_u128(p.data.as_ptr() + 16, data1);
-    store_u128(p.data.as_ptr() + 32, data2);
-    store_u128(p.data.as_ptr() + 48, data3);
-    p.data_len = data_len as u64;
+    memcpy(p.data.as_ptr(), call_data, data.len());
+    p.data_len = data.len();
     p.n_accounts = n as u8;
     p.writable = writable as u8;
     p.signer = signer as u8;

@@ -2,41 +2,41 @@
   "instructions": {
     "approve": {
       "calls": 2,
-      "max": 516,
-      "median": 487,
-      "min": 487
+      "max": 488,
+      "median": 459,
+      "min": 459
     },
     "cancel": {
       "calls": 1,
-      "max": 1432,
-      "median": 1432,
-      "min": 1432
+      "max": 1404,
+      "median": 1404,
+      "min": 1404
     },
     "close": {
       "calls": 1,
-      "max": 1426,
-      "median": 1426,
-      "min": 1426
+      "max": 1398,
+      "median": 1398,
+      "min": 1398
     },
     "create": {
-      "calls": 19,
-      "max": 11366,
-      "median": 6177,
-      "min": 4959
+      "calls": 20,
+      "max": 11292,
+      "median": 5810,
+      "min": 4885
     },
     "execute": {
       "calls": 4,
-      "max": 8147,
-      "median": 5147,
-      "min": 5147
+      "max": 8119,
+      "median": 5119,
+      "min": 5119
     },
     "propose": {
-      "calls": 16,
-      "max": 14462,
-      "median": 9962,
-      "min": 8435
+      "calls": 18,
+      "max": 14150,
+      "median": 9650,
+      "min": 8123
     }
   },
   "program": "{{name}}",
-  "size": 68592
+  "size": 65816
 }

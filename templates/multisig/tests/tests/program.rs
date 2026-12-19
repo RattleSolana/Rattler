@@ -80,10 +80,9 @@ impl T {
     fn propose_call(&mut self, who: &Keypair, index: u64, program: Address, call: &[u8], accounts: Vec<AccountMeta>) -> Result<(), String> {
         let mut data = vec![1];
         data.extend_from_slice(&index.to_le_bytes());
-        data.push(call.len() as u8);
-        let mut words = call.to_vec();
-        words.resize(64, 0);
-        data.extend_from_slice(&words);
+        // `data: &[u8]`: a u32 length, then the bytes (Borsh's layout).
+        data.extend_from_slice(&(call.len() as u32).to_le_bytes());
+        data.extend_from_slice(call);
         let mut metas = vec![
             AccountMeta::new(who.pubkey(), true),
             AccountMeta::new(self.multisig, false),
@@ -293,6 +292,20 @@ fn refuses_a_call_to_itself() {
     let id = t.id;
     let err = t.propose_call(&o, 0, id, &[2], vec![]).unwrap_err();
     assert!(err.contains("error: CallsItself"), "{err}");
+}
+
+#[test]
+fn takes_up_to_64_bytes_of_call_data() {
+    let mut t = T::new(2, 1);
+    let o = t.owners[0].insecure_clone();
+    let err = t.propose_call(&o, 0, system(), &[7; 65], vec![]).unwrap_err();
+    assert!(err.contains("error: CallTooBig"), "{err}");
+    // 64 bytes are kept whole, and an empty call's data is empty.
+    t.propose_call(&o, 0, system(), &[7; 64], vec![]).unwrap();
+    t.propose_call(&o, 1, system(), &[], vec![]).unwrap();
+    let data = |t: &T, i: u64| t.svm.get_account(&t.proposal(&t.multisig, i)).unwrap().data;
+    let first = data(&t, 0);
+    assert!(first.windows(64).any(|w| w == [7; 64]));
 }
 
 /// Anyone can send lamports to the next proposal's address (or a
