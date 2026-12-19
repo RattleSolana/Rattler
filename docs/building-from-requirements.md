@@ -66,6 +66,17 @@ answer:
 9. **Open questions**: the program isn't ready for review while there are
    any.
 
+Then answer the design questions the template's section 6 lists: closing
+and rent (and whether anything left at a reused address can be mistaken
+for new), stuck funds (including what anyone can send straight to the
+program's accounts), lifetime counters, collections that fill up,
+external authorities, recipients that can't be paid, and deadlines or
+limits that can be extended (counting one party under several keys).
+They're `REVIEW.md`'s questions, asked here because the answers shape the
+state and the rules. In the [auction pilot](../examples/auction/), each
+of the four bugs found after the spec was written was one of these
+questions the spec hadn't answered.
+
 Give every rule an id: `R-1` for rules, `INV-1` for invariants, `ATK-1`
 for threats. The model, the program and the tests cite them, so a reviewer
 can go from a sentence of the spec to the line that enforces it and the
@@ -166,6 +177,21 @@ a u64 (`u64::MAX`, just past half of it), with an actor holding nearly
 all of a mint whose supply is `u64::MAX`. A model and a program that agree
 on small numbers can disagree near the top.
 
+A program that holds or moves SOL needs its lamports compared exactly,
+and that takes three things. A separate key pays every transaction's
+fee (the template's `T::send` does this), so an actor's lamports change
+only by what the program does. The rents come from the VM
+(`svm.minimum_balance_for_rent_exemption`), passed into the model. And
+the model knows the runtime's rent rule: a system account can't be left
+with fewer lamports than an empty account's rent (890,880) unless it has
+none, and the refusal has no error code (the test sees `Err(None)`). The
+[auction example](../examples/auction/)'s model has all three.
+
+A failure with no error code says why only in its logs:
+`harness::last_failure()` has the last failed transaction's, which the
+template's differential test prints, and `RATTLE_LOGS=1 rattle test`
+prints every failed one's.
+
 Set the slot before anything that depends on it. litesvm doesn't start at
 slot 0 (the TypeScript one starts at slot 479,520,000), so an unlock "in
 the future" at slot 10 is long past.
@@ -231,13 +257,15 @@ own, passed in its place (the vesting example's ATK-9). See
 ## 7. The review (`REVIEW.md`)
 
 A checklist of what goes wrong in programs like this, most of it from real
-reviews: each account's signer, owner, type and relations; squatting and
+reviews (its design questions were answered at the spec; check the
+answers against the code): each account's signer, owner, type and relations; squatting and
 front-running at creation; prefunding; closing, rent, and accounts whose
 bounded collections fill up for good; stuck funds; overflow, lifetime
 counters and the model's aborts; rounding and rounding-based griefing;
-unbounded accrual; bounded collections (capacity, compute, order);
+unbounded accrual; deadlines and limits that can be extended; bounded
+collections (capacity, compute, order);
 external authorities (a mint's freeze authority, delegates) as trust
-assumptions; time; calls to other programs, including which token
+assumptions; recipients that can't be paid; time; calls to other programs, including which token
 programs it takes; deploying. For each item, write where it's handled or why
 it doesn't apply. An item left blank is a finding.
 

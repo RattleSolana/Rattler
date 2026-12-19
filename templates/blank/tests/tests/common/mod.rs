@@ -19,6 +19,10 @@ pub fn system() -> Address {
 pub struct T {
     pub svm: LiteSVM,
     pub id: Address,
+    /// Pays every transaction's fee, so the actors' lamports change only by
+    /// what the program (and rent) does: a test, or a model, can then hold
+    /// them exactly. A program that holds SOL needs this.
+    pub fees: Keypair,
 }
 
 /// How a transaction ended: Ok, or the program's error code (None for a
@@ -30,7 +34,9 @@ impl T {
         let mut svm = LiteSVM::new().with_mainnet_features();
         let id = harness::address();
         harness::add_program(&mut svm, id);
-        T { svm, id }
+        let fees = harness::keypair();
+        svm.airdrop(&fees.pubkey(), 1_000_000_000_000).unwrap();
+        T { svm, id, fees }
     }
 
     /// A key with SOL to pay for transactions and accounts.
@@ -45,9 +51,14 @@ impl T {
         Address::find_program_address(&[b"tally", admin.as_ref()], &self.id).0
     }
 
+    /// Sends `ix`, the fee payer paying, `signers` signing too. A failure's
+    /// logs: `harness::last_failure()`.
     pub fn send(&mut self, ix: Instruction, signers: &[&Keypair]) -> Outcome {
         self.svm.expire_blockhash();
-        let tx = Transaction::new(signers, Message::new(&[ix], Some(&signers[0].pubkey())), self.svm.latest_blockhash());
+        let fees = self.fees.insecure_clone();
+        let mut all = vec![&fees];
+        all.extend_from_slice(signers);
+        let tx = Transaction::new(&all, Message::new(&[ix], Some(&fees.pubkey())), self.svm.latest_blockhash());
         match harness::send(&mut self.svm, tx) {
             Ok(_) => Ok(()),
             Err(e) => {

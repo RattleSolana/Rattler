@@ -157,7 +157,8 @@ fn case(seed: u64, steps: usize, seen: &mut Seen) {
         *seen.entry(format!("{} -> {want:?}", name.split([' ', '(']).next().unwrap())).or_default() += 1;
         let who = |x: &[u8; 32]| keys.iter().position(|y| y == x).unwrap();
         history.push(format!("  {step} @ slot {}: {s} on grant {}->{} #{}: {ix:?} -> model {model:?}, program {got:?}", m.slot, who(&k.0), who(&k.1), k.2));
-        let fail = |why: String| panic!("seed {seed}, step {step}: {why}\n{}", history.join("\n"));
+        // The steps so far, and the last failed transaction's logs.
+        let fail = |why: String| panic!("seed {seed}, step {step}: {why}\n{}\nlast failed transaction: {}", history.join("\n"), harness::last_failure());
         if model == Err(Error::Aborted) {
             fail("the model overflowed, which the spec says can't happen".into());
         }

@@ -72,7 +72,8 @@ that the differential test couldn't reach until a step was added for it.
    after instruction do not match", UnbalancedInstruction), with no error
    code: the test saw `Err(None)`. The fix is to move lamports after the
    calls. Nothing in the docs mentions it, and the harness hides the logs:
-   I added a `SHOW_LOGS` switch to this example's `send` to find out.
+   I added a switch to this example's `send` to find out (since
+   replaced by the harness's `last_failure()`).
    Both belong in the template and the guide.
 3. **The runtime's rent rule.** A system account can't be left with
    fewer lamports than an empty account's rent unless it has none; the
@@ -121,6 +122,40 @@ that the differential test couldn't reach until a step was added for it.
     duplicate-account rule would refuse. The guide could say that an
     instruction which pays someone is easier with the payer not among its
     accounts.
+
+## The independent review, and what changed
+
+The review of fc36401 found no critical, high or medium issue; R-11 and
+ATK-16's fixes held, and the lamport accounting was exact. Two Low:
+
+* **L-1, extensions without end.** One party with two keys outbidding
+  itself in each last window could keep the auction open past
+  MAX_DURATION (50 bids, two days, 49 lamports). Now the end stops at
+  `latest_end`, a day past where create set it (R-6, INV-7), and each
+  raise is at least 1% of the highest bid (R-5): ATK-17.
+* **L-2, the winner's SOL held by a frozen vault.** The seller may be the
+  mint's freeze authority. Now, a day after the end, an auction no one
+  settled lets its highest bidder withdraw, and the seller can then
+  return the lot (R-12): ATK-18. The same escape covers a seller who
+  deploys a program at their key, which the review asked about: the
+  runtime then refuses settle's payment to the seller (ATK-19); a program
+  at the winner's key blocks nothing.
+
+The Info items: shill bidding is in spec §7; the hand-copied
+discriminator has a test against the compiler's, and a TODO to use the
+compiler's `Auction::DISCRIMINATOR` once Rattler is on rattlec v0.5.0.
+
+Both Lows were answers the spec hadn't given to questions the checklist
+asks, extendable deadlines and recipients that can't be paid, and so
+were R-11 and ATK-16 (reused addresses, stuck funds). The process changes
+that followed: the blank template's spec now asks those questions while
+it's written (notes 5 and 11 above), its checklist asks about
+extendable deadlines and unpayable recipients, and notes 1 to 4 and 8 are
+in the docs and the harness: moving lamports and the order of the account
+checks in docs/accounts.md, the rent rule and exact lamports in
+docs/testing.md and the guide's step 5, a fee payer of its own in the
+template's tests, and `harness::last_failure()` for the logs of a
+failure with no code.
 
 ## What worked
 

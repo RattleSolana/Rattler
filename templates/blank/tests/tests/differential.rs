@@ -97,7 +97,8 @@ fn case(seed: u64, steps: usize) {
         let want = model.map_err(|e| e.code());
         let got = run(&mut t, &actors[s], &actors[o], ix);
         history.push(format!("  {step}: signer {s} on {o}'s tally: {ix:?} -> model {want:?}, program {got:?}"));
-        let fail = |why: String| panic!("seed {seed}, step {step}: {why}\n{}", history.join("\n"));
+        // The steps so far, and the last failed transaction's logs.
+        let fail = |why: String| panic!("seed {seed}, step {step}: {why}\n{}\nlast failed transaction: {}", history.join("\n"), harness::last_failure());
         // The spec says nothing overflows: an abort in the model is a bug in
         // the spec or the program, even when the program aborts too.
         if model == Err(Error::Aborted) {

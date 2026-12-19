@@ -35,7 +35,7 @@ pub fn ata(owner: &Address, mint: &Address) -> Address {
 }
 
 /// The accounts' sizes, with the 8-byte discriminator.
-pub const AUCTION_SIZE: usize = 8 + 200;
+pub const AUCTION_SIZE: usize = 8 + 208;
 pub const BID_SIZE: usize = 8 + 80;
 
 /// An auction: (seller, id).
@@ -129,7 +129,8 @@ impl T {
         harness::warp(&mut self.svm, slot);
     }
 
-    /// Sends `ix`, the fee payer paying, `signers` signing too.
+    /// Sends `ix`, the fee payer paying, `signers` signing too. A failure's
+    /// logs: `harness::last_failure()`.
     pub fn send(&mut self, ix: Instruction, signers: &[&Keypair]) -> Outcome {
         self.svm.expire_blockhash();
         let fees = self.fees.insecure_clone();
@@ -139,9 +140,6 @@ impl T {
         match harness::send(&mut self.svm, tx) {
             Ok(_) => Ok(()),
             Err(e) => {
-                if std::env::var("SHOW_LOGS").is_ok() {
-                    eprintln!("{:?}\n{}", e.err, e.meta.logs.join("\n"));
-                }
                 let text = format!("{:?}", e.err);
                 let code = text.split("Custom(").nth(1).and_then(|s| s.split(')').next()).and_then(|s| s.parse().ok());
                 Err(code)
@@ -204,7 +202,7 @@ impl T {
             vec![3],
             vec![
                 AccountMeta::new(*bidder, true),
-                AccountMeta::new_readonly(self.auction(a), false),
+                AccountMeta::new(self.auction(a), false),
                 AccountMeta::new(self.bid_address(a, bidder), false),
             ],
         )
@@ -313,6 +311,7 @@ impl T {
             window: u(168),
             highest,
             created_slot: u(184),
+            latest_end: u(192),
             lamports: acc.lamports,
             vault_tokens: self.tokens(&self.vault(a)),
             vault_lamports: self.lamports(&self.vault(a)),

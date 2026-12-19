@@ -24,6 +24,12 @@ pub type AuctionKey = (Key, u64);
 /// in slots (spec: R-3).
 pub const MAX_DURATION: u64 = 6_480_000;
 pub const MAX_WINDOW: u64 = 9_000;
+/// R-6: how far bids can move the end past where create set it.
+pub const MAX_EXTENSION: u64 = 216_000;
+/// R-5: a raise is at least 1/RAISE_DIVISOR of the highest bid.
+pub const RAISE_DIVISOR: u64 = 100;
+/// R-12: how long after the end before the highest bidder may leave.
+pub const GRACE: u64 = 216_000;
 
 /// The rent-exempt minimums the VM charges, in lamports.
 #[derive(Clone, Copy, Debug, Default)]
@@ -46,6 +52,7 @@ pub struct Auction {
     /// The highest bidder and bid; None before the first bid.
     pub highest: Option<(Key, u64)>,
     pub created_slot: u64,
+    pub latest_end: u64,
     /// The auction account's lamports: its rent, and any sent to it.
     pub lamports: u64,
     /// The vault's tokens and lamports.
@@ -239,6 +246,7 @@ impl Model {
                     window,
                     highest: None,
                     created_slot: now,
+                    latest_end: add(end_slot, MAX_EXTENSION)?,
                     lamports: self.rents.auction,
                     vault_tokens: lot,
                     vault_lamports: self.rents.token_account,
@@ -278,7 +286,8 @@ impl Model {
                     return Err(Error::BelowReserve);
                 }
                 if let Some((_, highest)) = auction.highest {
-                    if total <= highest || total - highest < auction.increment {
+                    let step = auction.increment.max(highest / RAISE_DIVISOR);
+                    if total <= highest || total - highest < step {
                         return Err(Error::TooLow);
                     }
                 }
@@ -291,16 +300,21 @@ impl Model {
                 auction.highest = Some((signer, total));
                 // R-6: anti-sniping.
                 if auction.end_slot - now < auction.window {
-                    auction.end_slot = add(now, auction.window)?;
+                    auction.end_slot = add(now, auction.window)?.min(auction.latest_end);
                 }
                 Ok(())
             }
             Ix::Withdraw => {
                 let bid = self.bids.get(&(a, signer)).ok_or(Error::NoSuchAccount)?.clone();
                 // R-7: not the highest bidder of a live auction.
-                if let Some(auction) = self.auctions.get(&a) {
+                if let Some(auction) = self.auctions.get_mut(&a) {
                     if auction.highest.map(|(k, _)| k) == Some(signer) {
-                        return Err(Error::StillWinning);
+                        // R-12: unsettled GRACE slots after the end, they
+                        // may leave, and the auction has no bids.
+                        if now < add(auction.end_slot, GRACE)? {
+                            return Err(Error::StillWinning);
+                        }
+                        auction.highest = None;
                     }
                 }
                 self.bids.remove(&(a, signer));
@@ -377,6 +391,10 @@ impl Model {
     /// The spec's invariants, over the whole state.
     pub fn check_invariants(&self, supply: (u128, u128)) -> Result<(), String> {
         for (k, auction) in &self.auctions {
+            // INV-7: the end never passes its cap (R-6).
+            if auction.end_slot > auction.latest_end {
+                return Err(format!("INV-7 in {k:?}: the end {} is past {}", auction.end_slot, auction.latest_end));
+            }
             // INV-3: the lot stays in the vault (with any tokens sent to it).
             if auction.vault_tokens < auction.lot {
                 return Err(format!("INV-3 in {k:?}"));
@@ -391,6 +409,9 @@ impl Model {
                 .map(|((_, b), bid)| (*b, bid.amount))
                 .collect();
             match auction.highest {
+                // After R-12 the highest bidder has left an auction past its
+                // end and grace, and the losing bids wait to be withdrawn.
+                None if self.slot >= auction.end_slot.saturating_add(GRACE) => {}
                 None => {
                     if amounts.iter().any(|(_, n)| *n > 0) {
                         return Err(format!("INV-2 in {k:?}: a bid with no highest"));

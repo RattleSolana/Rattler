@@ -24,13 +24,25 @@ mod token;
 /// in slots (spec: R-3).
 const MAX_DURATION: u64 = 6_480_000;
 const MAX_WINDOW: u64 = 9_000;
+/// The most bids in the last window can move the end past where create
+/// set it, in slots: about a day (spec: R-6, ATK-17).
+const MAX_EXTENSION: u64 = 216_000;
+/// A raise beats the highest bid by at least its increment and at least
+/// 1/RAISE_DIVISOR of it: 1% (spec: R-5, ATK-17).
+const RAISE_DIVISOR: u64 = 100;
+/// How long after the end anyone may settle before the highest bidder
+/// may take their bid back, in slots: about a day (spec: R-12).
+const GRACE: u64 = 216_000;
 
 /// Offset of an SPL Token mint's decimals in its data.
 const MINT_DECIMALS: u64 = 44;
 
 /// An Auction account's first 8 bytes: SHA-256("account:Auction")[..8],
 /// as a little-endian u64 (the IDL's `discriminator`). `withdraw` reads an
-/// auction that may be gone, so it checks this by hand.
+/// auction that may be gone, so it checks this by hand. A test
+/// (`the_hand_copied_discriminator_is_the_compilers`) checks it against
+/// what the compiler writes.
+/// TODO: use `Auction::DISCRIMINATOR` once Rattler is on rattlec v0.5.0.
 const AUCTION_DISCRIMINATOR: u64 = 0x5183_e97e_f2f7_5eda;
 
 #[repr(C)]
@@ -53,6 +65,9 @@ struct Auction {
     /// The slot it was created in. A bid account opened before it belongs
     /// to an earlier auction at this address (spec: R-11).
     created_slot: u64,
+    /// The latest `end_slot` may move to: the end create set, plus
+    /// MAX_EXTENSION (spec: R-6).
+    latest_end: u64,
     decimals: u8,
 }
 
@@ -179,6 +194,7 @@ fn create(a: &mut Create, id: u64, lot: u64, reserve: u64, increment: u64, end_s
     a.auction.end_slot = end_slot;
     a.auction.window = window;
     a.auction.created_slot = now;
+    a.auction.latest_end = end_slot + MAX_EXTENSION;
     a.auction.decimals = decimals;
     0
 }
@@ -244,9 +260,17 @@ fn bid(a: &mut PlaceBid, total: u64) -> u64 {
     if total < auction.reserve {
         return AuctionError::BelowReserve;
     }
-    // Compared by difference: no sum to overflow (spec: INV-6).
-    if auction.highest_bid > 0 && (total <= auction.highest_bid || total - auction.highest_bid < auction.increment) {
-        return AuctionError::TooLow;
+    // Compared by difference: no sum to overflow (spec: INV-6). The step
+    // is the increment, or 1% of the highest bid if more (R-5), rounded
+    // down.
+    if auction.highest_bid > 0 {
+        let mut step = auction.highest_bid / RAISE_DIVISOR;
+        if step < auction.increment {
+            step = auction.increment;
+        }
+        if total <= auction.highest_bid || total - auction.highest_bid < step {
+            return AuctionError::TooLow;
+        }
     }
     // More than the bid holds: it beats the highest, which is at least
     // this bid.
@@ -258,9 +282,14 @@ fn bid(a: &mut PlaceBid, total: u64) -> u64 {
     a.bid.amount = total;
     auction.highest_bid = total;
     memcpy(auction.highest_bidder.as_ptr(), a.bidder.key.as_ptr(), 32);
-    // R-6: anti-sniping. now < end_slot, so no underflow.
+    // R-6: anti-sniping, up to latest_end. now < end_slot, so no
+    // underflow; and end_slot <= latest_end, so the end only moves later.
     if auction.end_slot - now < auction.window {
-        auction.end_slot = now + auction.window;
+        let mut end = now + auction.window;
+        if end > auction.latest_end {
+            end = auction.latest_end;
+        }
+        auction.end_slot = end;
     }
     0
 }
@@ -270,7 +299,9 @@ struct Withdraw {
     #[signer]
     #[writable]
     bidder: Account,
-    /// The auction: live, or closed by settling (spec: R-7).
+    /// The auction: live, or closed by settling (spec: R-7). Writable for
+    /// R-12, which clears its highest bid.
+    #[writable]
     auction: Account,
     #[seeds("bid", auction, bidder)]
     #[writable]
@@ -289,7 +320,18 @@ fn withdraw(a: &mut Withdraw) -> u64 {
     if live {
         let x = Auction::at(auction + cpi::ACC_DATA + 8);
         if cpi::key_eq(x.highest_bidder.as_ptr() as u64, a.bidder.key.as_ptr() as u64) {
-            return AuctionError::StillWinning;
+            // R-12: unsettled GRACE slots after the end (a frozen vault, a
+            // seller who can't be paid), the highest bidder may leave. The
+            // auction then has no bids, and the seller can return the lot.
+            if slot() < x.end_slot + GRACE {
+                return AuctionError::StillWinning;
+            }
+            x.highest_bid = 0;
+            let k = x.highest_bidder.as_ptr() as u64;
+            store_u64(k, 0);
+            store_u64(k + 8, 0);
+            store_u64(k + 16, 0);
+            store_u64(k + 24, 0);
         }
     }
     0

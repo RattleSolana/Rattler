@@ -88,6 +88,36 @@ What an attacker would try, and which rule stops it. `REVIEW.md` lists the
 classes to consider; `tests/tests/attacks.rs` has a test for each one that
 applies.
 
+Answer these here, in the spec, before the code: each has been a real
+bug in a program built this way, and `REVIEW.md` asks them again at the
+end, when changing the answer costs more.
+
+* **Closing and rent**: does every account the program creates close
+  when it's done with, its rent back to whoever paid? Can an address be
+  used again once closed, and if so, can anything left from its last use
+  (an old record at a derived address) be mistaken for the new one?
+* **Stuck funds**: does every token and lamport have a way out, including
+  ones sent straight to the program's accounts by anyone? An account
+  that must be empty to close can be kept from closing by one stray
+  token.
+* **Lifetime counters**: is any stored number a total that only grows?
+  Store what's outstanding instead.
+* **Collections that fill up**: what happens when a `List` is full for
+  good?
+* **External authorities**: a mint's freeze or mint authority, a
+  delegate: what can each do to the program's accounts, and what's the
+  way out for users when it does?
+* **Recipients that can't be paid**: an account the program pays can be
+  frozen, closed, or become a program. Does that block everyone else, and
+  is there a way out after a time?
+* **Deadlines and limits that can be extended**: can any deadline or limit
+  be pushed back without end, and at what cost to an attacker, counting
+  one party acting under several keys?
+
+For the tally: it closes nowhere (one account per admin, rent its own);
+it holds no tokens or SOL; its value is outstanding, not a total; no
+lists, authorities or payments; nothing has a deadline.
+
 * **ATK-1** Change a tally without the admin's signature: R-2, the signer
   check.
 * **ATK-2** Change someone else's tally with your own signature: R-2.

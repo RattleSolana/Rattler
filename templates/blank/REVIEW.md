@@ -92,6 +92,11 @@ For every account of every instruction:
 - [ ] **Accrual**: nothing accrues without a bound (a cap, a funded
       amount, an end time), and reward maths can never block a user's
       principal from coming out.
+- [ ] **Deadlines and limits that can be extended**: can any deadline
+      or limit (an end time, a cap, a lock) be pushed back without end,
+      and at what cost to an attacker, counting one party acting under
+      several keys? An extension needs a hard limit, and each step a real
+      cost.
 - [ ] **Edges**: 0, 1, the maximum, and one past each, are tested for
       every amount argument (the differential test picks them).
 
@@ -110,6 +115,10 @@ For every account of every instruction:
 
 ## External authorities
 
+- [ ] **Recipients that can't be paid**: an account the program pays
+      (or closes an account to) can be frozen, closed, or have a program
+      deployed at its key, which the runtime won't let the program pay.
+      For each: does it block others' funds, and what's the way out?
 - [ ] **Authorities on accounts the program doesn't control**: a mint's
       freeze authority (can freeze a vault and block payouts), mint
       authority (can mint more), a token account's delegate or close

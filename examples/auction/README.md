@@ -23,7 +23,7 @@ requirements](../../docs/building-from-requirements.md), made from the
   the tests and the review found, and where the docs and the template
   didn't help.
 
-Not audited, and no independent review yet: devnet only.
+Not audited. One independent review (no critical, high or medium findings; its two Low are fixed, see REVIEW.md); devnet only.
 
 A Solana program written in [Rattle](https://github.com/RattleSolana/rattlec),
 made with [Rattler](https://github.com/RattleSolana/Rattler).

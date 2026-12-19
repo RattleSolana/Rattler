@@ -283,24 +283,106 @@ fn atk_15_a_closed_token_account_only_delays_settling() {
     let _ = (AUCTION_SIZE, BID_SIZE);
 }
 
-/// spec.md §7, the trust assumption: the mint's freeze authority can
-/// freeze the vault. Settling then fails, and the winner can't withdraw
-/// either (they're still the highest bidder), so their SOL stays in their
-/// bid account until the vault thaws; the losers' doesn't.
+/// spec.md §7 and R-12: the mint's freeze authority (who may be the
+/// seller) freezes the vault. Settling fails; the winner's SOL stays put
+/// for GRACE slots after the end, then they can take it back, and once
+/// the vault thaws the seller gets the lot back.
 #[test]
-fn trust_a_frozen_vault_holds_the_winners_sol_until_it_thaws() {
-    let (mut t, _, a, b, x) = live();
+fn atk_18_a_frozen_vault_holds_the_winners_sol_only_until_grace() {
+    let (mut t, seller, a, b, x) = live();
+    let r = t.rents();
     t.warp(100);
     let vault = t.vault(&x);
     let mut acc = t.svm.get_account(&vault).unwrap();
     acc.data[108] = 2; // frozen, as SPL Token's FreezeAccount leaves it
     t.svm.set_account(vault, acc.clone()).unwrap();
     assert_eq!(t.settle(&x, &b.pubkey()), Err(Some(17)), "SPL Token: AccountFrozen");
-    assert_eq!(t.withdraw(&b, &x), Err(Some(6009)), "StillWinning");
     t.withdraw(&a, &x).unwrap();
+    t.warp(100 + model::GRACE - 1);
+    assert_eq!(t.withdraw(&b, &x), Err(Some(6009)), "StillWinning, within the grace");
+    t.warp(100 + model::GRACE);
+    let before = t.lamports(&b.pubkey());
+    t.withdraw(&b, &x).unwrap();
+    assert_eq!(t.lamports(&b.pubkey()), before + SOL + SOL / 2 + r.bid, "the whole bid back");
+    let auction = t.read_auction(&x).unwrap();
+    assert_eq!(auction.highest, None, "no bids left");
+    assert_eq!(t.settle(&x, &b.pubkey()), Err(Some(2004)), "the winning bid account is gone");
     acc.data[108] = 1;
     t.svm.set_account(vault, acc).unwrap();
+    t.return_lot(&x).unwrap();
+    assert_eq!(t.tokens(&ata(&seller.pubkey(), &t.mint)), 10_000);
+}
+
+/// R-12 doesn't let a winner back out while anyone can settle: within the
+/// grace, anyone settles, and then there's no bid to take back.
+#[test]
+fn atk_18_anyone_can_settle_within_the_grace() {
+    let (mut t, _, _, b, x) = live();
+    t.warp(100 + model::GRACE - 1);
     t.settle(&x, &b.pubkey()).unwrap();
+    t.warp(100 + model::GRACE);
+    assert_eq!(t.withdraw(&b, &x), Err(Some(2004)), "settled: the bid account is gone");
+}
+
+/// A program deployed at a recipient's key. At the seller's, the runtime
+/// refuses settle's lamport moves (UnbalancedInstruction, no code), so
+/// settling fails: R-12 frees the winner's SOL after the grace. At the
+/// winner's, settling works.
+#[test]
+fn atk_19_a_program_at_the_sellers_key_blocks_settling_until_grace() {
+    let (mut t, seller, _, b, x) = live();
+    harness::add_program(&mut t.svm, seller.pubkey());
+    assert!(t.svm.get_account(&seller.pubkey()).unwrap().executable);
+    t.warp(100);
+    assert_eq!(t.settle(&x, &b.pubkey()), Err(None));
+    t.warp(100 + model::GRACE);
+    t.withdraw(&b, &x).unwrap();
+
+    let (mut t, _, _, b, x) = live();
+    harness::add_program(&mut t.svm, b.pubkey());
+    t.warp(100);
+    t.settle(&x, &b.pubkey()).unwrap();
+    assert_eq!(t.tokens(&ata(&b.pubkey(), &t.mint)), 1_000);
+}
+
+/// L-1 of the review: one party with two keys outbidding itself in each
+/// last window. Each bid must raise the price by 1% (R-5), and the end
+/// stops at the end create set plus MAX_EXTENSION (R-6).
+#[test]
+fn atk_17_self_outbidding_extends_the_end_only_so_far_and_costs_each_time() {
+    let mut t = T::new();
+    let seller = t.actor(10 * SOL, 1_000);
+    let keys = [t.actor(100 * SOL, 0), t.actor(100 * SOL, 0)];
+    let x = (seller.pubkey(), 0);
+    t.warp(1);
+    t.create(&seller, &x, 1_000, SOL, 1, 100, model::MAX_WINDOW).unwrap();
+    for k in &keys {
+        t.open_bid(k, &x).unwrap();
+    }
+    let latest = 100 + model::MAX_EXTENSION;
+    let mut price = SOL;
+    let mut n = 0;
+    loop {
+        let a = t.read_auction(&x).unwrap();
+        assert!(a.end_slot <= latest);
+        t.warp(a.end_slot - 1);
+        let k = &keys[n % 2];
+        if n > 0 {
+            // The increment (1 lamport) isn't enough: 1% of the bid is.
+            assert_eq!(t.bid(k, &x, price + 1), Err(Some(6008)), "TooLow");
+            price += price / 100;
+        }
+        t.bid(k, &x, price).unwrap();
+        n += 1;
+        if t.read_auction(&x).unwrap().end_slot == a.end_slot {
+            break;
+        }
+    }
+    assert_eq!(t.read_auction(&x).unwrap().end_slot, latest);
+    assert!(n < 30, "{n} bids");
+    assert!(price > SOL + SOL / 4, "the price rose by a quarter: {price}");
+    t.warp(latest);
+    assert_eq!(t.bid(&keys[0], &x, 2 * price), Err(Some(6006)), "AuctionEnded");
 }
 
 /// Tokens sent straight to the vault, more than the lot.

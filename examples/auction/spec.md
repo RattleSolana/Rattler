@@ -38,7 +38,7 @@ transaction, and the winner can't block settling by closing theirs.
 
 | Account | Address | Fields | Rent |
 |---|---|---|---|
-| Auction | ("auction", seller, mint, id), `id` a u64 the seller picks: the seller in the seeds and signing, so no one else can create it first | seller, mint, vault, highest_bidder: Pubkey; id: [u8; 8]; lot, reserve, increment, end_slot, window, highest_bid, created_slot: u64; decimals: u8 | the seller, at create; back to the seller at settle |
+| Auction | ("auction", seller, mint, id), `id` a u64 the seller picks: the seller in the seeds and signing, so no one else can create it first | seller, mint, vault, highest_bidder: Pubkey; id: [u8; 8]; lot, reserve, increment, end_slot, window, highest_bid, created_slot, latest_end: u64; decimals: u8 | the seller, at create; back to the seller at settle |
 | vault | the auction's associated token account of the mint (SPL Token's) | the lot, until settled | the seller, at create; back to the seller at settle |
 | Bid | ("bid", auction, bidder): one per bidder per auction | auction, bidder: Pubkey; amount, opened_slot: u64 | the bidder, at open_bid; back to the bidder at withdraw, or to the winner at settle |
 
@@ -56,7 +56,11 @@ and `opened_slot` tell them apart: a bid account opened before its
 auction was created belongs to an earlier one (R-11).
 
 Limits: `end_slot` at most MAX_DURATION (6,480,000 slots, about 30 days)
-after create; `window` at most MAX_WINDOW (9,000 slots, about an hour).
+after create; `window` at most MAX_WINDOW (9,000 slots, about an hour);
+bids in the last window move the end at most MAX_EXTENSION (216,000
+slots, about a day) past where create set it, to `latest_end`; GRACE
+(216,000 slots, about a day) after the end, an unsettled auction's
+highest bidder may leave (R-12).
 
 ## 4. Instructions
 
@@ -96,12 +100,21 @@ the bidder's, in this auction), the system program.
 
 * **R-5** Before the end (`AuctionEnded`), a bidder raises their bid to
   `total`: at least the reserve (`BelowReserve`), and more than the
-  highest bid by at least the increment (`TooLow`; `total - highest >=
-  increment`, so no sum can overflow). The difference from what their
+  highest bid by at least the step (`TooLow`; `total - highest >= step`,
+  so no sum can overflow). The step is the increment, or 1% of the
+  highest bid (rounded down) if that's more: each bid in the last window
+  costs the bidder more (ATK-17). The difference from what their
   bid account holds moves in from the bidder by the system program, which
   refuses more than they have (1); and the runtime refuses to leave the
   bidder with fewer lamports than an empty account's rent unless it's
   none. They become the highest bidder.
+* **R-12** The escape: if an auction is still there GRACE slots after its
+  end (no one settled it: its vault frozen, or a seller who can't be
+  paid, ATK-18, ATK-19), its highest bidder may withdraw too. The
+  auction's highest bid and bidder are cleared, so it has no bids and
+  the seller can return the lot. Settling is open to anyone, the winner
+  and the seller included, for the whole grace, so no one can back out
+  of a sale that can be settled.
 * **R-11** A bid account opened before the auction was created
   (`opened_slot < created_slot`) is from an earlier auction at this
   address; it can't bid (`StaleBid`), only withdraw. Without this, its
@@ -110,7 +123,8 @@ the bidder's, in this auction), the system program.
   auctions. (Found by the differential test, seed 393: see
   PROCESS-NOTES.md.)
 * **R-6** Anti-sniping: if fewer than `window` slots are left, the end
-  moves to the current slot plus `window`.
+  moves to the current slot plus `window`, but never past `latest_end`
+  (the end create set, plus MAX_EXTENSION).
 
 ### 3 `withdraw()`
 
@@ -120,7 +134,7 @@ bidder)).
 
 * **R-7** A bidder withdraws, closing their bid account and taking all
   its lamports, unless they're the highest bidder of the live auction
-  (`StillWinning`). Once the auction is settled (closed), every bid
+  (`StillWinning`), within its grace (R-12). Once the auction is settled (closed), every bid
   account left is a losing one. A live auction is the program's account
   of an Auction's size at the bid's address; anything else there means
   the auction is gone.
@@ -167,7 +181,8 @@ Errors, in order (codes from 6000): `WrongSeller`, `WrongMint`,
 * **INV-1** A bid account holds at least its rent plus `amount` in
   lamports.
 * **INV-2** The auction's `highest_bid` is the largest `amount` of its bid
-  accounts opened since it was created, and `highest_bidder`'s bid account holds it; every other bid
+  accounts opened since it was created (except once its highest bidder
+  has left by R-12: then there's no highest, and the losing bids wait), and `highest_bidder`'s bid account holds it; every other bid
   account's `amount` is less. 0 and no bidder before the first bid.
 * **INV-3** The vault holds at least the lot from create until settle or
   return (more if tokens were sent to it), and is empty when it closes.
@@ -175,6 +190,7 @@ Errors, in order (codes from 6000): `WrongSeller`, `WrongMint`,
 * **INV-5** No lamport or token is made or lost: actors' balances, bid
   accounts, the auction and its vault add up to what there was, less
   nothing (fees are paid by a separate fee payer in the tests).
+* **INV-7** `end_slot` is never past `latest_end`.
 * **INV-6** No sum overflows: amounts are compared by difference, and
   every total is of lamports that exist.
 
@@ -214,6 +230,21 @@ Errors, in order (codes from 6000): `WrongSeller`, `WrongMint`,
   `lot` out would make every settle and return fail, and the winner's SOL
   would be stuck (R-7). Everything in the vault moves out (R-8, R-9).
   (Found while filling in REVIEW.md: see PROCESS-NOTES.md.)
+* **ATK-17** Keep the auction open: one party with two keys outbids
+  itself in each last window, moving the end each time. (Found by the
+  independent review, L-1: 50 bids moved the end about two days past
+  MAX_DURATION for 49 lamports.) The end stops at `latest_end` (R-6), and
+  each bid raises the price by 1% (R-5): about 25 bids reach the cap,
+  and the price is then over a quarter higher, which the party pays if
+  it wins.
+* **ATK-18** Hold the winner's SOL: freeze the vault (the mint's freeze
+  authority, who may be the seller). Settling fails; after the grace the
+  winner leaves with their SOL (R-12). (The independent review, L-2.)
+* **ATK-19** Block settling with a program at a recipient's key: the
+  seller deploys a program at their own key. The runtime then refuses
+  settle's changes to the seller's lamports, so settling fails; after the
+  grace the winner leaves (R-12). A program at the winner's key doesn't
+  block settling.
 * **ATK-14** An auction settled and created again at the same address
   (same seller, mint and id), with old bid accounts still open: bidding
   from one is refused (R-11), so its old amount can't count in the new
@@ -227,11 +258,15 @@ Errors, in order (codes from 6000): `WrongSeller`, `WrongMint`,
   it's their SOL and their rent. It never blocks settling.
 * **Trust assumption: the mint's freeze authority** can freeze the vault
   or the winner's token account, and then settling fails until it thaws.
-  Meanwhile the winner's SOL stays in their bid account: they can't
-  withdraw it, being the highest bidder (R-7). Losing bidders can. A
-  seller choosing a mint chooses its freeze authority; bidders should
-  check it. (Refusing mints with a freeze authority would refuse most
-  stablecoins.)
+  The winner's SOL waits in their bid account until the grace is over
+  (R-12, ATK-18); the lot waits in the vault until it thaws. A seller
+  choosing a mint chooses its freeze authority; bidders should check it.
+  (Refusing mints with a freeze authority would refuse most stablecoins.)
+* **Shill bidding**: a seller can bid under another key to push the price
+  up, as in any auction where keys cost nothing. The reserve is the
+  seller's honest way to set a floor; a shill bid that wins pays the
+  seller their own SOL back and keeps the lot, at the cost of the rent
+  and fees. Nothing on chain can tell a shill's key from a bidder's.
 * Bidding in SPL tokens; more than one lot.
 * An auction extended again and again by bids in its last window: each
   bid must beat the last by the increment, so this ends when bidders

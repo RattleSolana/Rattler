@@ -48,11 +48,36 @@ fn entrypoint(input: u64) -> u64 {
 | `program_id(input)` | the address of this program's id |
 | `key(a)`, `key_is(a, k)`, `key_eq(k1, k2)` | addresses |
 | `owned_by(a, program)`, `has_data(a, len)`, `writable_owned(a, program, len)` | checks |
-| `move_lamports(from, to, n)` | between accounts this program owns |
+| `move_lamports(from, to, n)` | from an account this program owns to any writable one (see below) |
 | `rent_exempt(space)` | lamports a new account of `space` bytes needs |
 
 `Account`'s fields: `is_signer`, `is_writable`, `executable`, `key`,
 `owner`, `lamports`, `data_len`.
+
+## Moving lamports
+
+A program can change an account's lamports directly, without the system
+program, within the runtime's rules:
+
+* **Only the program's own accounts can lose lamports.** The account
+  debited must be owned by this program and writable; the account
+  credited can be anyone's, but must be writable. (`move_lamports`
+  checks both, and the arithmetic.)
+* **After calls to other programs, not before.** In the auction example,
+  settling moved a bid's lamports to the seller and then called SPL
+  Token, and the runtime refused the instruction as unbalanced
+  (`UnbalancedInstruction`, no error code), though the program returned
+  0. Moved after the calls, it works. Do the calls first.
+* **A system account can't be left below rent.** An account the system
+  program owns must hold none, or at least an empty account's rent
+  (890,880 lamports); anything between fails the transaction, with no
+  error code. That applies to a payer the program debits by a system
+  transfer, too.
+* **A program at the recipient's key.** Someone can deploy a program at
+  a key the program pays (the keypair is theirs): the auction example's
+  tests show the runtime then refusing the instruction that credits it.
+  If paying that account is what lets others' funds out, give them
+  another way out after a time.
 
 ## Declaring them instead
 
@@ -102,7 +127,25 @@ let c = Counter::at(typed_data(counter));   // the Counter, after the 8 bytes
 ```
 
 A failed check returns its own code (2000 and up) and logs which account
-failed and why. `rattle build` then writes the IDL from the declarations,
+failed and why. The checks run in this order, and the first to fail
+gives the code:
+
+1. the number of accounts (2000);
+2. each account in the order the struct declares them: passed twice
+   (2001), `#[signer]` (2002), `#[writable]` (2003), then its own: still
+   empty for `#[init]` (2015), `#[address]` (2006), the owner (2004), the
+   size (2005), and the discriminator (2007, or all zeros for `#[init]`,
+   2014);
+3. again in order, what involves other accounts or the arguments: a
+   `#[mint]`'s or `#[token]`'s owner, kind, state and fields (2004, 2011,
+   2012, 2013, 2009, 2010), then `#[seeds]` (2008);
+4. once all are loaded, `#[has_one]` (2017, or the error given) and
+   `#[constraint]` (2018), in order;
+5. the handler; then `#[close]` (2016 if an account closes into itself).
+
+So a `#[token]` account of the wrong mint fails with 2009 before an
+`Account<T>`'s `has_one` is looked at, and an account too small for its
+type fails with 2005 before its discriminator is read. `rattle build` then writes the IDL from the declarations,
 seeds included, so clients derive the addresses. Every template is written
 this way; the language reference (rattlec's docs/LANGUAGE.md) has the
 details. A field typed `Pubkey` (32 bytes) is an address to the IDL, so

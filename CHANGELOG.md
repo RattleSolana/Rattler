@@ -11,6 +11,26 @@
   that depend only on its seed, so a failing seed replays alone
   (`DIFF_SEED`). The blank template's differential test and the vesting
   example call it.
+* `harness::last_failure()`: the last failed transaction's error and
+  logs, which the differential tests now print when they fail;
+  `RATTLE_LOGS=1` prints every failed transaction's.
+* Docs: moving lamports directly (who can be debited, after calls to
+  other programs, the rent rule, programs at a recipient's key), the
+  order of the generated account checks, and testing lamports exactly.
+
+### Changed
+
+* The blank template's spec asks the design questions (closing and
+  rent, stuck funds, lifetime counters, full collections, external
+  authorities, recipients that can't be paid, extendable deadlines)
+  while it's written, not only at review; its checklist adds the last
+  two. Its tests pay fees from a key of their own (`T::fees`), so
+  balances can be compared exactly.
+* `examples/auction`, after an independent review (no critical, high or
+  medium; two Low): bids extend the end at most a day past where create
+  set it, each raise is at least 1% of the highest bid, and an auction
+  no one settled a day after its end lets its highest bidder take their
+  SOL back.
 
 ## 0.3.1 (2026-12-19)
 

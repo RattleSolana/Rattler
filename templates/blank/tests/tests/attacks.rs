@@ -22,11 +22,10 @@ fn attack_change_without_the_admins_signature() {
     let mut t = T::new();
     let admin = t.funded();
     t.open(&admin).unwrap();
-    let thief = t.funded();
-    // The admin's key, not signing; the thief pays and signs the transaction.
+    // The admin's key, not signing: only the fee payer signs the transaction.
     let mut ix = t.change_ix(2, &admin.pubkey(), t.tally(&admin.pubkey()), 1);
     ix.accounts[0] = AccountMeta::new_readonly(admin.pubkey(), false);
-    assert_eq!(t.send(ix, &[&thief]), Err(Some(2002)), "MissingSignature");
+    assert_eq!(t.send(ix, &[]), Err(Some(2002)), "MissingSignature");
 }
 
 /// ATK-2, someone else's account: a stranger signs for the admin's tally.

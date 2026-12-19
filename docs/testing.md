@@ -86,7 +86,24 @@ The checks are the program. For each instruction, test that it refuses:
 
 Assert the custom error code (`Custom(5)`), not just that it failed: a
 test that passes because the transaction failed for another reason proves
-nothing.
+nothing. Which code an account gets when several checks would fail
+depends on their order: see [Accounts](accounts.md).
+
+A failure with no code (the runtime refusing an unbalanced instruction,
+a system account left below rent, a call to another program) is
+explained only in its logs: `harness::last_failure()` returns the last
+failed transaction's error and logs, and `RATTLE_LOGS=1 rattle test`
+prints every failed transaction's (shown for the tests that fail).
+
+## Lamports, exactly
+
+A program that holds SOL is tested best with every lamport accounted for.
+Pay fees from a key of their own (the blank template's `T` has one,
+`fees`), take rents from the VM
+(`svm.minimum_balance_for_rent_exemption(len)`), and model the rent rule:
+a system account holds none or at least an empty account's rent. The
+[auction example](../examples/auction/) compares every balance exactly
+after every step of its differential test.
 
 ## Setting up state
 

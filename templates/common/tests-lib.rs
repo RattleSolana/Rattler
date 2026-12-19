@@ -9,6 +9,8 @@
 //! * `warp` moves the clock to a slot and checks it got there, and `slot`
 //!   reads it. The VM doesn't start at slot 0: set the slot before a test
 //!   that depends on one, never assume where it starts;
+//! * `last_failure` gives the last failed transaction's error and logs
+//!   (`RATTLE_LOGS=1` prints every failed one's).
 //! * `keypair` and `address` make keys that are the same on every run;
 //!   `restart_keys(seed)` starts them again for a case of its own.
 //!   A program address's bump, so the compute units its check takes,
@@ -20,7 +22,7 @@ use litesvm::LiteSVM;
 use solana_address::Address;
 use solana_keypair::Keypair;
 use solana_transaction::Transaction;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::io::Write;
 use std::sync::Mutex;
@@ -90,6 +92,15 @@ pub fn send(svm: &mut LiteSVM, tx: Transaction) -> TransactionResult {
         if ours { ix.data.first().copied() } else { None }
     });
     let result = svm.send_transaction(tx);
+    if let Err(e) = &result {
+        // Kept for `last_failure`; with RATTLE_LOGS set, printed too (the
+        // test runner shows them only for a test that fails).
+        let text = format!("{:?}\n{}", e.err, e.meta.logs.join("\n"));
+        if std::env::var("RATTLE_LOGS").is_ok() {
+            eprintln!("failed transaction: {text}");
+        }
+        LAST_FAILURE.with(|f| *f.borrow_mut() = text);
+    }
     if let (Ok(meta), Some(tag), Ok(out)) = (&result, first, std::env::var("RATTLE_BENCH_OUT")) {
         let line = format!("{tag} {}\n", meta.compute_units_consumed);
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&out).expect("open RATTLE_BENCH_OUT");
@@ -100,6 +111,16 @@ pub fn send(svm: &mut LiteSVM, tx: Transaction) -> TransactionResult {
 
 thread_local! {
     static MADE: Cell<u64> = const { Cell::new(0) };
+    static LAST_FAILURE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// The error and the logs of this test's last failed transaction. A
+/// failure with no error code of the program's (the runtime refusing an
+/// unbalanced instruction, a system account left below rent, a call to
+/// another program that failed) says why only in its logs: print this
+/// when a test fails on one.
+pub fn last_failure() -> String {
+    LAST_FAILURE.with(|f| f.borrow().clone())
 }
 
 /// Starts this test's keys again from a point that depends only on

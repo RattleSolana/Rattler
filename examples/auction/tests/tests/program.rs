@@ -104,3 +104,20 @@ fn an_unsold_lot_goes_back() {
     t.withdraw(&a, &x).unwrap();
     assert_eq!(t.lamports(&a.pubkey()), 10 * SOL);
 }
+
+/// `withdraw` checks an auction by hand, with a discriminator copied into
+/// `src/lib.rt`: it must be the one the compiler writes.
+#[test]
+fn the_hand_copied_discriminator_is_the_compilers() {
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib.rt")).unwrap();
+    let line = src.lines().find(|l| l.starts_with("const AUCTION_DISCRIMINATOR: u64 = ")).expect("the constant");
+    let hex = line.trim_start_matches("const AUCTION_DISCRIMINATOR: u64 = 0x").trim_end_matches(';').replace('_', "");
+    let copied = u64::from_str_radix(&hex, 16).unwrap();
+    let mut t = T::new();
+    let seller = t.actor(10 * SOL, 1_000);
+    let x = (seller.pubkey(), 0);
+    t.warp(1);
+    t.create(&seller, &x, 1_000, SOL, 1, 100, 0).unwrap();
+    let data = t.svm.get_account(&t.auction(&x)).unwrap().data;
+    assert_eq!(copied.to_le_bytes(), data[..8], "AUCTION_DISCRIMINATOR in src/lib.rt");
+}

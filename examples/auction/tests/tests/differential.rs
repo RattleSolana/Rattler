@@ -46,7 +46,7 @@ impl Rng {
 /// edges of a u64.
 fn total(rng: &mut Rng, m: &Model, a: &AuctionKey, bidder: [u8; 32]) -> u64 {
     let Some(x) = m.auctions.get(a) else { return rng.below(10 * SOL) };
-    let floor = x.highest.map_or(x.reserve, |(_, h)| h.saturating_add(x.increment));
+    let floor = x.highest.map_or(x.reserve, |(_, h)| h.saturating_add(x.increment.max(h / model::RAISE_DIVISOR)));
     let own = m.bids.get(&(*a, bidder)).map_or(0, |b| b.amount);
     let all = own.saturating_add(m.lamports[&bidder]);
     match rng.below(12) {
@@ -222,7 +222,8 @@ fn case(seed: u64, seen: &mut Seen) {
     let mut history = vec![];
     for step in 0..STEPS {
         if rng.below(3) == 0 {
-            m.slot += rng.below(6);
+            // Now and then, past every end and its grace (R-12).
+            m.slot += if rng.below(40) == 0 { model::GRACE + rng.below(3) } else { rng.below(6) };
             t.warp(m.slot);
         }
         let (s, a, ix) = pick(&mut rng, &m, &keys);
@@ -232,10 +233,15 @@ fn case(seed: u64, seen: &mut Seen) {
         let want = model.map_err(|e| e.code());
         let got = run(&mut t, &actors, s, &addr_a, ix, key);
         let name = format!("{ix:?}");
-        *seen.entry(format!("{} -> {want:?}", name.split([' ', '(']).next().unwrap())).or_default() += 1;
+        let mut kind = name.split([' ', '(']).next().unwrap().to_string();
+        if ix == Ix::Withdraw && before.auctions.get(&a).and_then(|x| x.highest).map(|(k, _)| k) == Some(keys[s]) {
+            kind += " (highest bidder)";
+        }
+        *seen.entry(format!("{kind} -> {want:?}")).or_default() += 1;
         let who = |x: &[u8; 32]| keys.iter().position(|y| y == x).unwrap();
         history.push(format!("  {step} @ slot {}: {s} on auction {}#{}: {ix:?} -> model {model:?}, program {got:?}", m.slot, who(&a.0), a.1));
-        let fail = |why: String| panic!("seed {seed}, step {step}: {why}\n{}", history.join("\n"));
+        // The steps so far, and the last failed transaction's logs.
+        let fail = |why: String| panic!("seed {seed}, step {step}: {why}\n{}\nlast failed transaction: {}", history.join("\n"), harness::last_failure());
         if model == Err(Error::Aborted) {
             fail("the model overflowed, which the spec says can't happen".into());
         }
@@ -300,7 +306,8 @@ fn differential_the_program_matches_the_model() {
         "Bid -> Err(Some(1))",
         "Bid -> Err(Some(6015))",
         "Bid -> Err(None)",
-        "Withdraw -> Err(Some(6009))",
+        "Withdraw (highest bidder) -> Ok(())",
+        "Withdraw (highest bidder) -> Err(Some(6009))",
         "Settle -> Err(Some(6010))",
         "Settle -> Err(Some(6011))",
         "Settle -> Err(Some(6003))",
