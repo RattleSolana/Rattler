@@ -22,10 +22,10 @@ const COMMON: &[(&str, &str)] = &[
 pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
     (
         "counter",
-        "a counter only its authority can add to: accounts, checks, creating an account",
+        "a counter only its authority can add to: declared accounts and instructions, and an IDL the compiler writes",
         &[
+            // No idl.json: the compiler writes the IDL from the declarations.
             ("src/lib.rt", include_str!("../../../templates/counter/src/lib.rt")),
-            ("idl.json", include_str!("../../../templates/counter/idl.json")),
             ("tests/tests/program.rs", include_str!("../../../templates/counter/tests/tests/program.rs")),
         ],
     ),

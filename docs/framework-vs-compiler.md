@@ -35,14 +35,20 @@ standard library in the VM, every template, the clients) passes on it.
 
 ## Today, and next
 
-The compiler is adding `#[accounts]` declarations (checks generated from a
-struct of accounts), instruction dispatch, `#[error]` enums, and IDL
-output. When they land:
+The compiler has `#[accounts]` declarations (checks generated from a struct
+of accounts), `#[instruction(N)]` dispatch and IDL output. So:
 
-* `rattle build` writes the IDL the compiler emits, and idl.json is no
-  longer kept by hand;
-* the templates move to the declarations, so the checks they spell out
-  today with `rattle::accounts` are generated;
-* `rattle::accounts` stays, for programs that want to do it by hand.
+* `rattle build` writes the compiler's IDL for a program that declares its
+  instructions, and falls back to a hand-kept idl.json otherwise;
+* the counter template is declared; the token and amm templates still
+  spell out their checks with `rattle::accounts`, and move over as the
+  declarations cover program addresses and token accounts;
+* `rattle::accounts::adopt` lets declared handlers use the standard
+  library's calls; `begin` and friends stay, for programs that want to do
+  it by hand.
+
+Coming in the compiler: `#[error]` enums, whose codes and messages the IDL
+will carry into clients. The heap is shared: the standard library uses its
+first 2 KiB, the declarations its last 2 KiB.
 
 See [ROADMAP.md](../ROADMAP.md).

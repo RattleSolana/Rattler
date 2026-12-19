@@ -85,7 +85,7 @@ fn only_the_authority_adds() {
     let stranger = Keypair::new();
     t.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
     let err = t.increment(&counter.pubkey(), &stranger, 1).unwrap_err();
-    assert!(err.contains("Custom(5)"), "{err}");
+    assert!(err.contains("Custom(6000)"), "{err}");
     assert_eq!(t.count(&counter.pubkey()), 0);
 }
 
@@ -109,7 +109,22 @@ fn refuses_a_counter_it_doesnt_own() {
         .unwrap();
     let payer = t.payer.insecure_clone();
     let err = t.increment(&fake, &payer, 1).unwrap_err();
-    assert!(err.contains("Custom(3)"), "{err}");
+    assert!(err.contains("Custom(2004)"), "the compiler's owner check: {err}");
+}
+
+#[test]
+fn refuses_an_unsigned_authority_and_a_fake_system_program() {
+    let mut t = setup();
+    let counter = Keypair::new();
+    t.initialize(&counter).unwrap();
+    let payer = t.payer.insecure_clone();
+    let mut data = vec![1];
+    data.extend_from_slice(&1u64.to_le_bytes());
+    let accounts = vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(Address::new_unique(), false)];
+    assert!(t.send(data, accounts, &[&payer]).unwrap_err().contains("Custom(2002)"));
+    let other = Keypair::new();
+    let accounts = vec![AccountMeta::new(other.pubkey(), true), AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::new_unique(), false)];
+    assert!(t.send(vec![0], accounts, &[&payer, &other]).unwrap_err().contains("Custom(2006)"));
 }
 
 #[test]
@@ -119,6 +134,6 @@ fn refuses_bad_instruction_data() {
     t.initialize(&counter).unwrap();
     let payer = t.payer.insecure_clone();
     let accounts = vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(payer.pubkey(), true)];
-    assert!(t.send(vec![1, 2, 3], accounts.clone(), &[&payer]).unwrap_err().contains("Custom(4)"));
-    assert!(t.send(vec![9], accounts, &[&payer]).unwrap_err().contains("Custom(6)"));
+    assert!(t.send(vec![1, 2, 3], accounts.clone(), &[&payer]).unwrap_err().contains("Custom(101)"));
+    assert!(t.send(vec![9], accounts, &[&payer]).unwrap_err().contains("Custom(100)"));
 }

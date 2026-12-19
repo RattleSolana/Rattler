@@ -25,7 +25,9 @@ cd my-counter
 my-counter/
   Rattle.toml        the program's name, root file, test command
   src/lib.rt         the program
-  idl.json           its interface, for clients
+  idl.json           its interface, for clients (token and amm; the
+                     counter declares its instructions, and the
+                     compiler writes its IDL)
   tests/             tests in Solana's VM (litesvm)
   README.md
 ```

@@ -6,7 +6,7 @@ needs, written once and tested in Solana's VM
 
 | Module | What it gives you |
 |---|---|
-| [`accounts`](rattle/accounts.rt) | `begin` (exact account count, no duplicates), `account(input, i)` as a typed `&mut Account`, instruction data, the program's own id, and checks: signer, writable, owner, data size, key; `rent_exempt` |
+| [`accounts`](rattle/accounts.rt) | `begin` (exact account count, no duplicates), `account(input, i)` as a typed `&mut Account`, instruction data, the program's own id, and checks: signer, writable, owner, data size, key; `rent_exempt`; `adopt` for accounts the compiler loaded from an `#[accounts]` struct |
 | [`pda`](rattle/pda.rt) | seeds, `find`, `is` and `is_with_bump` for program addresses, ready to sign calls with |
 | [`cpi`](rattle/cpi.rt) | system transfer and create account; SPL Token transfer, mint, burn, approve, initialize mint; associated token accounts; and the low-level `meta`, `info`, `call` for any program |
 | [`token`](rattle/token.rt) | SPL Token's `Mint` and `TokenAccount` layouts as structs, and `is_mint`, `is_token_account`, `is_token_account_of` |
@@ -42,4 +42,5 @@ mod rattle;
   program account whose key isn't the real program, returning
   `WRONG_PROGRAM`.
 * **The heap's first 2 KiB are the library's** (the structures calls take);
-  use `rattle::USER_HEAP` onward.
+  use `rattle::USER_HEAP` onward. (Programs with `#[accounts]` declarations
+  also leave the last 2 KiB to the compiler.)

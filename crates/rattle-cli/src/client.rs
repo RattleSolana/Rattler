@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 fn ts_type(t: &Ty) -> &'static str {
     match t {
         Ty::U8 | Ty::U16 | Ty::U32 => "number",
-        Ty::U64 | Ty::U128 => "bigint",
+        Ty::U64 | Ty::U128 | Ty::Ref(_) => "bigint",
         Ty::Bool => "boolean",
         Ty::Pubkey => "PublicKey",
         Ty::Bytes(_) => "Uint8Array",
@@ -74,7 +74,7 @@ fn decoder(w: &mut String, a: &AccountType) {
             Ty::Bool => format!("data[{o}] !== 0"),
             Ty::Pubkey => format!("new PublicKey(data.slice({o}, {}))", o + 32),
             Ty::Bytes(n) => format!("data.slice({o}, {})", o + n),
-            Ty::U64 | Ty::U128 => format!("readUint(data, {o}, {})", f.ty.size()),
+            Ty::U64 | Ty::U128 | Ty::Ref(_) => format!("readUint(data, {o}, {})", f.ty.size()),
             t => format!("Number(readUint(data, {o}, {}))", t.size()),
         };
         let _ = writeln!(w, "    {}: {read},", camel(&f.name));
@@ -128,7 +128,15 @@ function concat(parts: Uint8Array[]): Buffer {
         let _ = writeln!(w, "export interface {p}Accounts {{");
         for a in &ix.accounts {
             let flags = format!("{}{}", if a.writable { "writable" } else { "read-only" }, if a.signer { ", signer" } else { "" });
-            let _ = writeln!(w, "  {}: PublicKey; // {flags}", camel(&a.name));
+            match &a.address {
+                // Fixed by the program: optional, filled in when left out.
+                Some(addr) => {
+                    let _ = writeln!(w, "  {}?: PublicKey; // {flags}; must be {addr}", camel(&a.name));
+                }
+                None => {
+                    let _ = writeln!(w, "  {}: PublicKey; // {flags}", camel(&a.name));
+                }
+            }
         }
         let _ = writeln!(w, "}}\n");
         let _ = writeln!(w, "export interface {p}Args {{");
@@ -143,7 +151,11 @@ function concat(parts: Uint8Array[]): Buffer {
         let _ = writeln!(w, "  const data = concat([{}]);", parts.join(", "));
         let _ = writeln!(w, "  const keys = [");
         for a in &ix.accounts {
-            let _ = writeln!(w, "    {{ pubkey: accounts.{}, isWritable: {}, isSigner: {} }},", camel(&a.name), a.writable, a.signer);
+            let key = match &a.address {
+                Some(addr) => format!("accounts.{} ?? new PublicKey({})", camel(&a.name), js_string(addr)),
+                None => format!("accounts.{}", camel(&a.name)),
+            };
+            let _ = writeln!(w, "    {{ pubkey: {key}, isWritable: {}, isSigner: {} }},", a.writable, a.signer);
         }
         let _ = writeln!(w, "  ];");
         let _ = writeln!(w, "  return new TransactionInstruction({{ programId, keys, data }});");
@@ -207,6 +219,14 @@ mod tests {
             "bump: Number(readUint(data, 0, 1)),",
             "not a Packed: wrong discriminator",
             r#"6: { name: "Slippage", msg: "less out than \"min\"" },"#,
+        ] {
+            assert!(ts.contains(want), "missing {want}\n{ts}");
+        }
+        let fixed = rattle_build::idl::SAMPLE.replace(r#"{ "name": "pool", "writable": true }"#, r#"{ "name": "pool", "writable": true, "address": "11111111111111111111111111111111" }"#);
+        let ts = typescript(&Idl::parse(&fixed).unwrap());
+        for want in [
+            "  pool?: PublicKey; // writable; must be 11111111111111111111111111111111",
+            r#"{ pubkey: accounts.pool ?? new PublicKey("11111111111111111111111111111111"), isWritable: true, isSigner: false },"#,
         ] {
             assert!(ts.contains(want), "missing {want}\n{ts}");
         }

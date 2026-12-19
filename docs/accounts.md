@@ -54,6 +54,48 @@ fn entrypoint(input: u64) -> u64 {
 `Account`'s fields: `is_signer`, `is_writable`, `executable`, `key`,
 `owner`, `lamports`, `data_len`.
 
+## Declaring them instead
+
+The compiler can write all of the above for you. Declare an instruction's
+accounts as a struct, and its handler:
+
+```rust
+#[accounts]
+struct Increment {
+    #[writable]
+    counter: Account<Counter>,     // owned by this program, data at least a Counter
+    #[signer]
+    authority: Account,
+}
+
+#[instruction(1)]
+fn increment(a: &Increment, amount: u64) -> u64 {
+    a.counter.count += amount;
+    0
+}
+```
+
+The compiler generates the entry point: it dispatches on the first byte of
+the instruction data, checks the data's length, loads the accounts, refuses
+duplicates, checks each attribute (`#[signer]`, `#[writable]`,
+`#[owner(..)]`, `#[address(..)]`, `#[discriminator(..)]`), and decodes the
+arguments. A failed check returns its own code (2000 and up) and logs which
+account failed. `rattle build` then writes the IDL from the declarations.
+The counter template is written this way; the language reference
+(Rattle-Svm's docs/LANGUAGE.md) has the details.
+
+To use the standard library's calls from a handler, give it the accounts
+with `adopt`:
+
+```rust
+let payer = adopt(a.payer as u64);            // an Account field
+let pool = adopt(a.pool_info as u64);          // an Account<T> field's header
+system_create_account(payer, ..., a.program_id, 0);
+```
+
+Adopt the accounts before any call that could resize one (it records each
+data length as the original, as `begin` does).
+
 ## Your own account types
 
 Lay the data out as a `#[repr(C)]` struct and view it in place:

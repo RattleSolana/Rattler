@@ -41,6 +41,20 @@ pub struct Account {
 /// Room the runtime leaves after each account's data, for it to grow.
 pub const GROWTH_ROOM: u64 = 10240;
 
+/// The library's view of an account the compiler loaded for an
+/// `#[accounts]` struct: pass its header's address (`a.payer as u64`, or
+/// `a.pool_info as u64` for an `Account<T>`). Records its data length as
+/// the original one, as `begin` does, so the library's calls find the
+/// accounts after it; adopt each account before any call that could
+/// resize one.
+pub fn adopt(header: u64) -> &mut Account {
+    let a = Account::at(header);
+    if a.original_data_len == 0 {
+        a.original_data_len = a.data_len as u32;
+    }
+    a
+}
+
 /// The lamports an account of `space` bytes needs to be rent-exempt, at
 /// Solana's current rent (3,480 lamports per byte-year, two years, plus 128
 /// bytes of account overhead): the amount to fund a new account with.

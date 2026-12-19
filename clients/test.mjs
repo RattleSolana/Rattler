@@ -53,16 +53,22 @@ try {
       ix.keys.map((m) => [m.pubkey.toBase58(), m.isWritable, m.isSigner]),
       [[k(1).toBase58(), true, false], [k(2).toBase58(), false, true]],
     );
-    const init = counter.initialize(pid, { counter: k(1), payer: k(2), systemProgram: k(3) }, {});
+    // The counter's IDL is the compiler's, from its declarations: the
+    // system program's address is fixed there, so the client fills it in.
+    const init = counter.initialize(pid, { counter: k(1), payer: k(2) }, {});
     assert.deepEqual([...init.data], [0]);
-    assert.equal(init.keys.length, 3);
+    assert.deepEqual(
+      init.keys.map((m) => [m.pubkey.toBase58(), m.isWritable, m.isSigner]),
+      [[k(1).toBase58(), true, true], [k(2).toBase58(), true, true], ["11111111111111111111111111111111", false, false]],
+    );
+    assert.deepEqual(counter.errorFor(2004), { name: "WrongOwner", msg: "" });
   });
 
   await test("counter: decodes the account", async () => {
     assert.equal(counter.COUNTER_SIZE, 40);
     const data = Buffer.concat([k(7).toBytes(), le(0x0102030405060708n, 8)]);
     const c = counter.decodeCounter(data);
-    assert.ok(c.authority.equals(k(7)));
+    assert.deepEqual([...c.authority], [...k(7).toBytes()]);
     assert.equal(c.count, 0x0102030405060708n);
     assert.throws(() => counter.decodeCounter(data.subarray(0, 39)), /needs 40 bytes/);
   });

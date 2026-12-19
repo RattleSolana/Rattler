@@ -1,7 +1,11 @@
 #![dialect(Rust)]
 //! {{name}}: a counter that only its authority can add to.
 //!
-//! The first byte of the instruction data picks the instruction:
+//! Its accounts and instructions are declared: the compiler writes the
+//! code that finds each account, checks it (signer, writable, owner, size,
+//! address) and decodes the arguments, and dispatches on the first byte of
+//! the instruction data. It also writes the IDL (target/idl/{{name}}.json)
+//! from these declarations, so there's none to keep by hand.
 //!
 //!   0  initialize               [counter w s, payer w s, system program]
 //!      Creates `counter` (a new keypair's address), owned by this program,
@@ -9,13 +13,14 @@
 //!   1  increment(amount: u64)   [counter w, authority s]
 //!      Adds `amount`; only the counter's authority may.
 //!
-//! idl.json describes the same interface, for `rattle client`.
+//! A failed check returns the compiler's code for it (2000 and up; see
+//! the IDL) and logs which account failed and why.
 
 use sol::*;
 
 mod rattle;
-use rattle::accounts::*;
-use rattle::cpi::*;
+use rattle::accounts::{adopt, data, key, key_eq, rent_exempt};
+use rattle::cpi::system_create_account;
 
 /// The counter account's data.
 #[repr(C)]
@@ -24,25 +29,30 @@ struct Counter {
     count: u64,
 }
 
-const BAD_ACCOUNTS: u64 = 1;
-const NOT_SIGNER: u64 = 2;
-const NOT_OWNED: u64 = 3;
-const BAD_DATA: u64 = 4;
-const WRONG_AUTHORITY: u64 = 5;
-const UNKNOWN_INSTRUCTION: u64 = 6;
+/// Only the counter's authority may add to it.
+const WRONG_AUTHORITY: u64 = 6000;
 
-fn initialize(input: u64) -> u64 {
-    if !begin(input, 3) {
-        return BAD_ACCOUNTS;
-    }
-    let counter = account(input, 0);
-    let payer = account(input, 1);
-    if !counter.is_signer || !payer.is_signer {
-        return NOT_SIGNER;
-    }
-    let program = program_id(input);
+#[accounts]
+struct Initialize {
+    #[signer]
+    #[writable]
+    counter: Account,
+    #[signer]
+    #[writable]
+    payer: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+#[instruction(0)]
+fn initialize(a: &Initialize) -> u64 {
+    // The standard library makes the call to the system program; `adopt`
+    // gives it the accounts the compiler loaded.
+    let counter = adopt(a.counter as u64);
+    let payer = adopt(a.payer as u64);
+    let system = adopt(a.system_program as u64);
     let space = Counter::SIZE;
-    let status = system_create_account(payer, counter, account(input, 2), rent_exempt(space), space, program, 0);
+    let status = system_create_account(payer, counter, system, rent_exempt(space), space, a.program_id, 0);
     if status != 0 {
         return status;
     }
@@ -53,44 +63,22 @@ fn initialize(input: u64) -> u64 {
     0
 }
 
-fn increment(input: u64) -> u64 {
-    if !begin(input, 2) {
-        return BAD_ACCOUNTS;
-    }
-    if ix_len(input) != 9 {
-        return BAD_DATA;
-    }
-    let counter = account(input, 0);
-    let authority = account(input, 1);
-    if !writable_owned(counter, program_id(input), Counter::SIZE) {
-        return NOT_OWNED;
-    }
-    if !authority.is_signer {
-        return NOT_SIGNER;
-    }
-    let c = Counter::at(data(counter));
-    if !key_eq(c.authority.as_ptr(), key(authority)) {
+#[accounts]
+struct Increment {
+    // Account<Counter>: owned by this program, with a Counter's worth of data.
+    #[writable]
+    counter: Account<Counter>,
+    #[signer]
+    authority: Account,
+}
+
+#[instruction(1)]
+fn increment(a: &Increment, amount: u64) -> u64 {
+    if !key_eq(a.counter.authority.as_ptr(), a.authority.key.as_ptr()) {
         return WRONG_AUTHORITY;
     }
     // Checked: adding past u64::MAX aborts the transaction.
-    c.count += load_u64(ix_data(input) + 1);
-    log_u64(c.count, 0, 0, 0, 0);
+    a.counter.count += amount;
+    log_u64(a.counter.count, 0, 0, 0, 0);
     0
-}
-
-fn entrypoint(input: u64) -> u64 {
-    if !begin(input, count(input)) {
-        return BAD_ACCOUNTS;
-    }
-    if ix_len(input) == 0 {
-        return BAD_DATA;
-    }
-    let tag = load_u8(ix_data(input));
-    if tag == 0 {
-        return initialize(input);
-    }
-    if tag == 1 {
-        return increment(input);
-    }
-    UNKNOWN_INSTRUCTION
 }

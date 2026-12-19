@@ -32,14 +32,30 @@ pub fn build(project: &Project, quiet: bool) -> Result<(), String> {
         std::fs::write(&kp_path, json).map_err(|e| format!("can't write {}: {e}", kp_path.display()))?;
     }
     let id = crate::deploy::read_keypair(&kp_path)?.pubkey();
-    // The IDL: the project's idl.json, checked, until the compiler emits one.
-    let idl = project.idl_source();
-    if idl.exists() {
-        let text = std::fs::read_to_string(&idl).map_err(|e| format!("can't read {}: {e}", idl.display()))?;
+    // The IDL: the compiler's, from the program's declarations, if it
+    // declares instructions; otherwise the project's idl.json, checked.
+    let declared = rattle_build::declared_idl(&project.source, &project.name)?;
+    let parsed = rattle_build::idl::Idl::parse(&declared).map_err(|e| format!("the compiler's IDL: {e}"))?;
+    let hand = project.idl_source();
+    let idl_from = if !parsed.instructions.is_empty() {
+        if hand.exists() && !quiet {
+            println!("note: idl.json is not used: the compiler writes the IDL from the program's declarations");
+        }
+        Some((declared, "the program's declarations"))
+    } else if hand.exists() {
+        let text = std::fs::read_to_string(&hand).map_err(|e| format!("can't read {}: {e}", hand.display()))?;
         rattle_build::idl::Idl::parse(&text).map_err(|e| format!("idl.json: {e}"))?;
+        Some((text, "idl.json"))
+    } else {
+        None
+    };
+    if let Some((text, from)) = &idl_from {
         let out = project.idl_path();
         std::fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(&out, text).map_err(|e| format!("can't write {}: {e}", out.display()))?;
+        if !quiet {
+            println!("IDL {} (from {from})", rel(project, &out));
+        }
     }
     if !quiet {
         println!("built {} ({} bytes)", rel(project, &project.so_path()), so.len());

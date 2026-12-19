@@ -2,10 +2,11 @@
 
 ## Next
 
-* **The compiler's declarations.** When Rattle-Svm's `#[accounts]`,
-  instruction dispatch, `#[error]` enums and IDL output land: move the pin,
-  make `rattle build` write the compiler's IDL, and move the templates to
-  the declarations.
+* **The compiler's declarations, the rest of the way.** Declared accounts,
+  dispatch and the compiler's IDL are in (the counter template uses them).
+  Next: move the token and amm templates over as declarations cover program
+  addresses and token accounts, and carry `#[error]` enums' messages into
+  clients when they land.
 * **First release.** Tag v0.1.0: binaries for Linux, macOS and Windows from
   the release workflow, and an install line that doesn't need Rust.
 * **Devnet in CI.** Deploy a template, verify it and call it through its

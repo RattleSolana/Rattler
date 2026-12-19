@@ -68,7 +68,18 @@ values that don't fit rather than truncating them. Names become camelCase.
 * **Errors**: the codes a program returns, as a failed transaction's
   `Custom(code)`.
 
-Today the IDL is written by hand next to the program, and kept in step with
-it by the project's tests. The compiler is gaining declarations from which
-it will write the IDL itself; when it does, `rattle build` will use that
-and this format will follow it. See [Framework and compiler](framework-vs-compiler.md).
+## Where the IDL comes from
+
+* **From the compiler**, when the program declares its instructions
+  (`#[accounts]` and `#[instruction(N)]`; see [Accounts](accounts.md)).
+  `rattle build` writes it, and a project's idl.json, if any, is not used.
+  This IDL (`"idl": "rattle/0.1"`, described in Rattle-Svm's docs/IDL.md)
+  states each account type's size and field offsets, gives the
+  discriminator as a number, and says what is checked on each account. An
+  account whose address it fixes (`#[address(..)]`, such as the system
+  program) is optional in the client, which fills it in.
+* **By hand**, in idl.json, for programs that parse their input
+  themselves, in the format above. Keep it in step with the program; the
+  project's tests are where a mismatch shows.
+
+`rattle client` reads both. See [Framework and compiler](framework-vs-compiler.md).

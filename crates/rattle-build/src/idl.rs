@@ -12,6 +12,13 @@
 //!   "errors": [{ "code": 1, "name": "NotOneAccount", "msg": "..." }] }
 //! ```
 //!
+//! Two dialects are read: the one above, written by hand, and the one the
+//! compiler writes from a program's declarations (`"idl": "rattle/0.1"`,
+//! described in Rattle-Svm's docs/IDL.md), which gives the discriminator as
+//! a number, account sizes and field offsets explicitly, and may have
+//! `{ "ref": "Name" }` fields (8-byte references). Unknown fields are
+//! ignored, so either can grow.
+//!
 //! Types: u8, u16, u32, u64, u128, bool, pubkey, and `{ "bytes": N }`.
 //! Instruction data is the discriminator's bytes, then each argument
 //! little-endian, packed. Account data starts with the account type's
@@ -31,6 +38,8 @@ pub enum Ty {
     Bool,
     Pubkey,
     Bytes(usize),
+    /// A reference to another struct: 8 bytes, an address.
+    Ref(String),
 }
 
 impl Ty {
@@ -38,6 +47,9 @@ impl Ty {
         if let Some(n) = v.get("bytes") {
             let n = n.as_u64().filter(|&n| n > 0 && n <= 10_240).ok_or("`bytes` needs a length from 1 to 10240")?;
             return Ok(Ty::Bytes(n as usize));
+        }
+        if let Some(r) = v.get("ref") {
+            return Ok(Ty::Ref(r.as_str().ok_or("`ref` needs a struct's name")?.to_string()));
         }
         Ok(match v.as_str().ok_or(format!("a type is a name or {{\"bytes\": N}}, not {v}"))? {
             "u8" => Ty::U8,
@@ -56,7 +68,7 @@ impl Ty {
             Ty::U8 | Ty::Bool => 1,
             Ty::U16 => 2,
             Ty::U32 => 4,
-            Ty::U64 => 8,
+            Ty::U64 | Ty::Ref(_) => 8,
             Ty::U128 => 16,
             Ty::Pubkey => 32,
             Ty::Bytes(n) => *n,
@@ -67,7 +79,7 @@ impl Ty {
         match self {
             Ty::U16 => 2,
             Ty::U32 => 4,
-            Ty::U64 | Ty::U128 => 8,
+            Ty::U64 | Ty::U128 | Ty::Ref(_) => 8,
             _ => 1,
         }
     }
@@ -84,6 +96,8 @@ pub struct AccountMeta {
     pub name: String,
     pub writable: bool,
     pub signer: bool,
+    /// The address the account must have, in base58, if the IDL fixes it.
+    pub address: Option<String>,
 }
 
 #[derive(Debug)]
@@ -100,6 +114,9 @@ pub struct AccountType {
     pub packed: bool,
     pub discriminator: Vec<u8>,
     pub fields: Vec<Field>,
+    /// Offsets and size as the IDL states them (the compiler's dialect);
+    /// otherwise worked out from the layout.
+    pub stated: Option<(Vec<usize>, usize)>,
 }
 
 #[derive(Debug)]
@@ -134,7 +151,9 @@ fn list<'a>(v: &'a Value, key: &str) -> Result<Vec<&'a Value>, String> {
 
 fn bytes(v: Option<&Value>, what: &str) -> Result<Vec<u8>, String> {
     match v {
-        None => Ok(vec![]),
+        None | Some(Value::Null) => Ok(vec![]),
+        // The compiler's dialect: one byte.
+        Some(Value::Number(n)) => n.as_u64().filter(|&b| b < 256).map(|b| vec![b as u8]).ok_or(format!("{what}'s discriminator must be a byte")),
         Some(Value::Array(a)) => a.iter().map(|b| b.as_u64().filter(|&b| b < 256).map(|b| b as u8).ok_or(format!("{what}'s discriminator must be bytes"))).collect(),
         Some(_) => Err(format!("{what}'s discriminator must be a list of bytes")),
     }
@@ -151,7 +170,7 @@ impl Idl {
     pub fn parse(text: &str) -> Result<Idl, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
         let name = v.get("name").and_then(Value::as_str).ok_or("the IDL needs a `name`")?.to_string();
-        let version = v.get("version").and_then(Value::as_str).unwrap_or("0.0.0").to_string();
+        let version = v.get("version").or(v.get("idl")).and_then(Value::as_str).unwrap_or("0.0.0").to_string();
         let mut instructions = vec![];
         for ix in list(&v, "instructions")? {
             let n = ident(ix.get("name"), "an instruction")?;
@@ -162,6 +181,11 @@ impl Idl {
                         name: ident(a.get("name"), &format!("an account of `{n}`"))?,
                         writable: a.get("writable").and_then(Value::as_bool).unwrap_or(false),
                         signer: a.get("signer").and_then(Value::as_bool).unwrap_or(false),
+                        address: match a.get("address") {
+                            None | Some(Value::Null) => None,
+                            Some(Value::String(s)) if s.len() >= 32 && s.len() <= 44 && s.chars().all(|c| c.is_ascii_alphanumeric() && !"0OIl".contains(c)) => Some(s.clone()),
+                            Some(other) => return Err(format!("`{n}`: an account's address must be base58, not {other}")),
+                        },
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
@@ -183,7 +207,21 @@ impl Idl {
                 "packed" => true,
                 other => return Err(format!("`{n}`: layout `{other}` is neither \"c\" nor \"packed\"")),
             };
-            accounts.push(AccountType { discriminator: bytes(a.get("discriminator"), &n)?, fields: fields(a, "fields", &n)?, packed, name: n });
+            let fields = fields(a, "fields", &n)?;
+            let offsets: Vec<Option<usize>> = list(a, "fields")?.iter().map(|f| f.get("offset").and_then(Value::as_u64).map(|o| o as usize)).collect();
+            let stated = match (a.get("size").and_then(Value::as_u64), offsets.iter().all(Option::is_some)) {
+                (Some(size), true) => {
+                    let offsets: Vec<usize> = offsets.into_iter().flatten().collect();
+                    let size = size as usize;
+                    if fields.iter().zip(&offsets).any(|(f, o)| o + f.ty.size() > size) {
+                        return Err(format!("`{n}`: a field runs past its size"));
+                    }
+                    Some((offsets, size))
+                }
+                (None, _) if offsets.iter().all(Option::is_none) => None,
+                _ => return Err(format!("`{n}`: give `size` and every field's `offset`, or neither")),
+            };
+            accounts.push(AccountType { discriminator: bytes(a.get("discriminator"), &n)?, fields, packed, stated, name: n });
         }
         let mut errors = vec![];
         for e in list(&v, "errors")? {
@@ -198,6 +236,9 @@ impl Idl {
 impl AccountType {
     /// Each field's offset in the account's data, after the discriminator.
     pub fn offsets(&self) -> Vec<usize> {
+        if let Some((offsets, _)) = &self.stated {
+            return offsets.clone();
+        }
         let mut at = self.discriminator.len();
         self.fields
             .iter()
@@ -215,6 +256,9 @@ impl AccountType {
 
     /// The size in bytes; a "c" layout rounds up to its largest alignment.
     pub fn size(&self) -> usize {
+        if let Some((_, size)) = &self.stated {
+            return *size;
+        }
         let end = self.offsets().last().map(|o| o + self.fields.last().unwrap().ty.size()).unwrap_or(self.discriminator.len());
         if self.packed {
             return end;
@@ -252,6 +296,35 @@ mod tests {
         assert_eq!(idl.accounts[0].size(), 64);
         assert_eq!(idl.accounts[1].offsets(), vec![2, 3]);
         assert_eq!(idl.accounts[1].size(), 7);
+    }
+
+    /// The compiler's dialect, as Rattle-Svm's docs/IDL.md shows it.
+    const COMPILER: &str = r#"{
+      "idl": "rattle/0.1", "name": "amm",
+      "instructions": [{ "name": "swap_x", "discriminator": 1,
+        "accounts": [{ "name": "user", "signer": true, "writable": false },
+                     { "name": "pool", "signer": false, "writable": true, "owner": "program", "data": "Pool", "discriminator": null }],
+        "args": [{ "name": "amount_in", "type": "u64" }, { "name": "min_out", "type": "u64" }] }],
+      "accounts": [{ "name": "Pool", "size": 32, "fields": [
+        { "name": "initialized", "type": "u64", "offset": 0 }, { "name": "reserve_x", "type": "u64", "offset": 8 },
+        { "name": "next", "type": { "ref": "Pool" }, "offset": 16 }, { "name": "tag", "type": { "bytes": 4 }, "offset": 24 }] }],
+      "errors": [{ "code": 6000, "name": "Slippage" }],
+      "encoding": { "instruction": "..." }
+    }"#;
+
+    #[test]
+    fn reads_the_compilers_idl() {
+        let idl = Idl::parse(COMPILER).unwrap();
+        assert_eq!(idl.version, "rattle/0.1");
+        assert_eq!(idl.instructions[0].discriminator, vec![1]);
+        assert!(idl.instructions[0].accounts[0].signer);
+        assert_eq!(idl.instructions[0].accounts[1].address, None);
+        let pool = &idl.accounts[0];
+        assert_eq!((pool.offsets(), pool.size()), (vec![0, 8, 16, 24], 32));
+        assert_eq!(pool.fields[2].ty, Ty::Ref("Pool".into()));
+        assert_eq!((idl.errors[0].code, idl.errors[0].msg.as_str()), (6000, ""));
+        let bad = COMPILER.replace(r#""offset": 24"#, r#""offset": 30"#);
+        assert!(Idl::parse(&bad).unwrap_err().contains("runs past"));
     }
 
     #[test]

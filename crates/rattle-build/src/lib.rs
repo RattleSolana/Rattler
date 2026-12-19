@@ -18,15 +18,11 @@ pub const STD: &[(&str, &str)] = &[
     ("logging.rt", include_str!("../../../std/rattle/logging.rt")),
 ];
 
-/// Compiles the program whose root file is `source` to an sBPF program's
-/// bytes. Other files come from disk; a `rattle/` file next to the root
-/// that isn't on disk comes from the built-in standard library. Errors are
-/// rendered with their file, line and a caret.
-pub fn compile(source: &Path) -> Result<Vec<u8>, String> {
-    let root_name = source.to_string_lossy().to_string();
-    let src = std::fs::read_to_string(source).map_err(|e| format!("can't read {root_name}: {e}"))?;
+/// Reads a program's files: from disk, or, for a `rattle/` file next to the
+/// root that isn't on disk, from the built-in standard library.
+fn reader(source: &Path) -> impl FnMut(&str) -> Option<String> {
     let std_dir = source.parent().map(|d| d.join("rattle")).unwrap_or_default();
-    let mut read = |name: &str| -> Option<String> {
+    move |name: &str| -> Option<String> {
         if let Ok(s) = std::fs::read_to_string(name) {
             return Some(s);
         }
@@ -36,10 +32,33 @@ pub fn compile(source: &Path) -> Result<Vec<u8>, String> {
             return STD.iter().find(|(f, _)| *f == file).map(|(_, s)| s.to_string());
         }
         None
-    };
-    let out = rattle_svm::compile_files(&root_name, &src, &mut read, rattle_svm::Options::default()).map_err(|e| {
-        let rendered = e.render();
-        if e.file.is_some() { rendered } else { format!("{root_name}:{rendered}") }
-    })?;
+    }
+}
+
+fn root(source: &Path) -> Result<(String, String), String> {
+    let root_name = source.to_string_lossy().to_string();
+    let src = std::fs::read_to_string(source).map_err(|e| format!("can't read {root_name}: {e}"))?;
+    Ok((root_name, src))
+}
+
+fn render(root_name: &str, e: rattle_svm::Error) -> String {
+    let rendered = e.render();
+    if e.file.is_some() { rendered } else { format!("{root_name}:{rendered}") }
+}
+
+/// Compiles the program whose root file is `source` to an sBPF program's
+/// bytes, with the standard library available as `mod rattle;`. Errors are
+/// rendered with their file, line and a caret.
+pub fn compile(source: &Path) -> Result<Vec<u8>, String> {
+    let (root_name, src) = root(source)?;
+    let out = rattle_svm::compile_files(&root_name, &src, &mut reader(source), rattle_svm::Options::default()).map_err(|e| render(&root_name, e))?;
     Ok(rattle_svm::elf::write(&out))
+}
+
+/// The IDL the compiler writes from the program's declarations
+/// (`#[accounts]`, `#[instruction(N)]`, `#[error]`), as JSON. A program
+/// without them gets one with no instructions.
+pub fn declared_idl(source: &Path, name: &str) -> Result<String, String> {
+    let (root_name, src) = root(source)?;
+    rattle_svm::idl_files(&root_name, &src, &mut reader(source), name).map_err(|e| render(&root_name, e))
 }

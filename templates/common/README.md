@@ -13,7 +13,10 @@ rattle client                                 # TypeScript client from idl.json
 ```
 
 * `src/lib.rt`: the program. `mod rattle;` loads Rattler's standard library.
-* `idl.json`: its interface, for clients. Keep it in step with the program.
+* The IDL (`target/idl/{{name}}.json`, for clients): the compiler writes it
+  when the program declares its instructions (`#[accounts]`,
+  `#[instruction(N)]`); otherwise `rattle build` copies `idl.json`, which
+  you keep in step with the program.
 * `tests/`: tests in litesvm, with mainnet's features.
 * `target/deploy/{{name}}-keypair.json`: the program's address, made by the
   first build. Keep it (and don't commit it) to upgrade the same program.
