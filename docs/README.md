@@ -34,6 +34,8 @@ Rattler is the framework for writing Solana programs in Rattle: the
 
 * [Framework and compiler](framework-vs-compiler.md): what lives in
   Rattler, what in the compiler, and why.
+* [Coming from Anchor](coming-from-anchor.md): each Anchor attribute and
+  its Rattler equivalent, and what isn't supported yet.
 
 ## The templates
 
