@@ -155,6 +155,25 @@ fn nth_account_resolves_repeated_accounts() {
     assert!(has(&logs, &logged([5, 7, 0, 0, 0])), "{logs:#?}");
 }
 
+/// An account created during the instruction grows from 0 bytes by a
+/// call; walking the accounts afterwards must still use its length as
+/// the program started (the input's layout), not its new one.
+#[test]
+fn nth_account_finds_accounts_after_one_a_call_resized() {
+    let mut t = T::new();
+    let p = t.payer.pubkey();
+    let (vault, _) = t.pda(&[b"vault", p.as_ref()]);
+    let marker = Address::new_unique();
+    t.svm.set_account(marker, Account { lamports: 1_000_000_000, data: vec![1; 100], owner: t.id, executable: false, rent_epoch: 0 }).unwrap();
+    let metas = vec![AccountMeta::new(p, true), AccountMeta::new(vault, false), AccountMeta::new_readonly(system(), false), AccountMeta::new_readonly(marker, false)];
+    let logs = t.run(&[98], metas, &[]).unwrap();
+    let keys: Vec<&String> = logs.iter().filter(|l| l.starts_with("Program log: ") && !l.contains(", ")).collect();
+    let want = format!("Program log: {marker}");
+    assert_eq!(keys, vec![&want, &want], "{logs:#?}");
+    assert!(has(&logs, &logged([100, 100, 0, 0, 0])), "the returned account's length is recorded: {logs:#?}");
+    assert_eq!(t.svm.get_account(&vault).unwrap().data.len(), 64);
+}
+
 #[test]
 fn system_transfer_needs_the_senders_signature() {
     let mut t = T::new();

@@ -30,6 +30,13 @@
     reward away. The remainder is carried to the next update now, and the
     scale is 10^18 rather than 10^12.
   * The cooldown is at most 30 days.
+* Standard library: `nth_account` treated an account whose recorded
+  length was 0 as not recorded yet, so after a call grew an empty account
+  (creating it), walking the accounts again used its new length and
+  misread every account after it. A bitmap in the library's heap now
+  marks which lengths are recorded; the first call records them all, and
+  the account it returns too. (The templates read their accounts before
+  creating any, so weren't affected.) From the same review.
 
 ### Fixed
 

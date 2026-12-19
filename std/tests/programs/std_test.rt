@@ -32,6 +32,29 @@ fn entrypoint(input: u64) -> u64 {
         log_u64(n, load_u64(raw + 8), 0, 0, 0);
         return 0;
     }
+    // Tag 98, also before `begin`: [payer s w, vault w = ("vault", payer),
+    // system, marker]. Reads the marker, creates the vault (0 bytes to 64,
+    // by a call), then reads the marker again: the walk must still find
+    // it. Logs its key twice, then its recorded original length.
+    if load_u64(raw - 8) >= 8 && load_u64(raw) == 98 {
+        let program = raw + load_u64(raw - 8);
+        log_pubkey(key(nth_account(3)));
+        let payer = nth_account(0);
+        let vault = nth_account(1);
+        pda::seed(0, "vault".as_ptr(), 5);
+        pda::seed(1, key(payer), 32);
+        if !pda::is(vault, 2, program) {
+            return 101;
+        }
+        let status = create_or_adopt(payer, vault, nth_account(2), 64, program, 3);
+        if status != 0 {
+            return status;
+        }
+        let marker = nth_account(3);
+        log_pubkey(key(marker));
+        log_u64(marker.original_data_len as u64, marker.data_len, 0, 0, 0);
+        return 0;
+    }
     if !begin(input, count(input)) {
         return 100;
     }

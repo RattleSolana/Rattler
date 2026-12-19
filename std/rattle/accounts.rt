@@ -76,6 +76,7 @@ pub fn begin(input: u64, count: u64) -> bool {
             return false;
         }
         a.original_data_len = a.data_len as u32;
+        mark_recorded(i);
         at = after(a);
         i += 1;
     }
@@ -113,59 +114,94 @@ pub fn account_count() -> u64 {
     load_u64(INPUT)
 }
 
+/// One bit per account index, set once the library has recorded that
+/// account's original data length: so a recorded 0 (an empty account
+/// that a call has grown since) is told apart from one not recorded yet.
+/// (The header's 4 spare bytes hold the length itself, which the
+/// compiler's code reads too, so they can't hold a flag.) The heap starts
+/// zeroed, and nothing else uses these 32 bytes.
+const RECORDED: u64 = 0x3_0000_0570;
+
+fn mark_recorded(index: u64) {
+    if index < 256 {
+        let byte = RECORDED + index / 8;
+        store_u8(byte, load_u8(byte) | (1 << (index % 8)) as u8);
+    }
+}
+
+fn is_recorded(index: u64) -> bool {
+    index < 256 && load_u8(RECORDED + index / 8) & (1 << (index % 8)) as u8 != 0
+}
+
+/// Walks every entry of the input, recording each account's data length
+/// the first time (a length the compiler recorded is kept), and returns
+/// the address of entry `index`, or for `index` = the count, of what
+/// follows the last entry.
+fn walk_to(index: u64) -> u64 {
+    let n = load_u64(INPUT);
+    if n > 256 {
+        log("rattle::accounts: more than 256 accounts");
+        abort();
+    }
+    let mut at = INPUT + 8;
+    let mut found = 0;
+    let mut i: u64 = 0;
+    while i < n {
+        if i == index {
+            found = at;
+        }
+        if load_u8(at) == 0xff {
+            let a = Account::at(at);
+            if !is_recorded(i) {
+                if a.original_data_len == 0 {
+                    a.original_data_len = a.data_len as u32;
+                }
+                mark_recorded(i);
+            }
+            at = after(a);
+        } else {
+            // A repeat takes 8 bytes.
+            at += 8;
+        }
+        i += 1;
+    }
+    if index == n {
+        return at;
+    }
+    found
+}
+
 /// Account `index` of all the instruction's accounts, counting the
 /// declared ones, without `begin`: so it works in an `#[instruction]`
 /// handler, for the accounts that follow the declared ones. An account
 /// passed more than once is resolved to its first appearance, so two
 /// indexes can give the same account. Aborts if there is no such account.
-/// Call it before any call that could resize an account.
+///
+/// The first call records every account's data length as the program
+/// started, which later walks rely on: call it (or `instruction_data`)
+/// before any call that could resize an account, as the templates do.
+/// After that, resizing an account by a call, even an empty one, doesn't
+/// throw later calls off.
 pub fn nth_account(index: u64) -> &mut Account {
     let n = load_u64(INPUT);
     if index >= n {
         log("rattle::accounts: no such account");
         abort();
     }
-    let mut want = index;
-    loop {
-        let mut at = INPUT + 8;
-        let mut i: u64 = 0;
-        while i < want {
-            at = next_entry(at);
-            i += 1;
-        }
-        let dup = load_u8(at);
-        if dup == 0xff {
-            return Account::at(at);
-        }
-        // A repeat names the index of the account's first appearance.
-        want = dup as u64;
+    let at = walk_to(index);
+    let dup = load_u8(at);
+    if dup == 0xff {
+        return Account::at(at);
     }
-}
-
-/// The entry after the one at `at`: a repeat takes 8 bytes, an account its
-/// header, data, growth room and padding.
-fn next_entry(at: u64) -> u64 {
-    if load_u8(at) != 0xff {
-        return at + 8;
-    }
-    let a = Account::at(at);
-    if a.original_data_len == 0 {
-        a.original_data_len = a.data_len as u32;
-    }
-    after(a)
+    // A repeat names the index of the account's first appearance, which
+    // the walk has recorded.
+    Account::at(walk_to(dup as u64))
 }
 
 /// The address of the instruction data, found without `begin` (repeated
 /// accounts allowed); its length is the 8 bytes before it.
 pub fn instruction_data() -> u64 {
-    let n = load_u64(INPUT);
-    let mut at = INPUT + 8;
-    let mut i: u64 = 0;
-    while i < n {
-        at = next_entry(at);
-        i += 1;
-    }
-    at + 8
+    walk_to(load_u64(INPUT)) + 8
 }
 
 /// The address of an account's data.
