@@ -27,7 +27,7 @@ console.log(c?.count);
 try {
   await sendAndConfirmTransaction(connection, new Transaction().add(ix), [wallet]);
 } catch (e) {
-  console.log(explainError(e)); // { code: 6000, name: "WrongAuthority", msg: ... }
+  console.log(explainError(e)); // { code: 6000, name: "NotTheAuthority", msg: ... }
 }
 ```
 
@@ -38,6 +38,16 @@ web3.js threw (a `SendTransactionError`, an `InstructionError` status, or a
 message) and adds the name the program gave it: from its `#[error]` enum, or
 one of the generated checks' codes (`MissingSignature`, `WrongOwner`, ...).
 `errorFor(code)` looks one up directly.
+
+For every declared program address there's `find<Account>Address(programId,
+seeds)`, returning the address and its bump, and an instruction leaves
+such an account optional: left out, it's derived from the IDL's seeds
+(after any seeded account its own seeds name):
+
+```ts
+const [vault] = findVaultAddress(programId, { owner: wallet.publicKey });
+const ix = withdraw(programId, { owner: wallet.publicKey }, { lamports: 1_000_000n }); // vault filled in
+```
 
 `u8`–`u32` are `number`s, `u64` and `u128` are `bigint`s, `pubkey` is a
 `PublicKey`, `bool` a `boolean`, bytes a `Uint8Array`. Encoding refuses

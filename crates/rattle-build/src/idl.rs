@@ -98,6 +98,17 @@ pub struct AccountMeta {
     pub signer: bool,
     /// The address the account must have, in base58, if the IDL fixes it.
     pub address: Option<String>,
+    /// The seeds of the program address the account must be, if declared.
+    pub seeds: Option<Vec<Seed>>,
+}
+
+/// A seed of a declared program address.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Seed {
+    /// These bytes (a string's).
+    Const(String),
+    /// The key of the instruction's account of this name.
+    Account(String),
 }
 
 #[derive(Debug)]
@@ -186,9 +197,31 @@ impl Idl {
                             Some(Value::String(s)) if s.len() >= 32 && s.len() <= 44 && s.chars().all(|c| c.is_ascii_alphanumeric() && !"0OIl".contains(c)) => Some(s.clone()),
                             Some(other) => return Err(format!("`{n}`: an account's address must be base58, not {other}")),
                         },
+                        seeds: match a.get("seeds") {
+                            None | Some(Value::Null) => None,
+                            Some(Value::Array(ss)) => Some(
+                                ss.iter()
+                                    .map(|s| match (s.get("const").and_then(Value::as_str), s.get("account").and_then(Value::as_str)) {
+                                        (Some(c), None) => Ok(Seed::Const(c.to_string())),
+                                        (None, Some(acc)) => Ok(Seed::Account(acc.to_string())),
+                                        _ => Err(format!("`{n}`: a seed is {{\"const\": \"text\"}} or {{\"account\": \"name\"}}, not {s}")),
+                                    })
+                                    .collect::<Result<Vec<_>, String>>()?,
+                            ),
+                            Some(other) => return Err(format!("`{n}`: an account's seeds must be a list, not {other}")),
+                        },
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
+            for acc in &accounts {
+                for s in acc.seeds.iter().flatten() {
+                    if let Seed::Account(name) = s {
+                        if !accounts.iter().any(|o| &o.name == name) {
+                            return Err(format!("`{n}`: `{}`'s seeds name `{name}`, which isn't one of its accounts", acc.name));
+                        }
+                    }
+                }
+            }
             instructions.push(Instruction { discriminator: bytes(ix.get("discriminator"), &n)?, args: fields(ix, "args", &n)?, accounts, name: n });
         }
         for (i, a) in instructions.iter().enumerate() {

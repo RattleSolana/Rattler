@@ -70,17 +70,17 @@ try {
     assert.equal(counter.COUNTER_SIZE, 40);
     const data = Buffer.concat([k(7).toBytes(), le(0x0102030405060708n, 8)]);
     const c = counter.decodeCounter(data);
-    assert.deepEqual([...c.authority], [...k(7).toBytes()]);
+    assert.ok(c.authority.equals(k(7)));
     assert.equal(c.count, 0x0102030405060708n);
     assert.throws(() => counter.decodeCounter(data.subarray(0, 39)), /needs 40 bytes/);
   });
 
   await test("counter: names its own errors, from any shape web3.js gives", async () => {
-    assert.equal(counter.errorFor(6000).name, "WrongAuthority");
+    assert.equal(counter.errorFor(6000).name, "NotTheAuthority");
     const named = (e) => { const r = counter.explainError(e); return r && [r.code, r.name]; };
-    assert.deepEqual(named({ InstructionError: [0, { Custom: 6000 }] }), [6000, "WrongAuthority"]);
-    assert.deepEqual(named(new Error("Transaction simulation failed: Error processing Instruction 0: custom program error: 0x1770")), [6000, "WrongAuthority"]);
-    assert.deepEqual(named({ transactionError: { message: "x", err: { InstructionError: [1, { Custom: 6000 }] } } }), [6000, "WrongAuthority"]);
+    assert.deepEqual(named({ InstructionError: [0, { Custom: 6000 }] }), [6000, "NotTheAuthority"]);
+    assert.deepEqual(named(new Error("Transaction simulation failed: Error processing Instruction 0: custom program error: 0x1770")), [6000, "NotTheAuthority"]);
+    assert.deepEqual(named({ transactionError: { message: "x", err: { InstructionError: [1, { Custom: 6000 }] } } }), [6000, "NotTheAuthority"]);
     assert.deepEqual(named("Custom(2002)"), [2002, "MissingSignature"]);
     assert.equal(counter.explainError(new Error("blockhash not found")), undefined);
   });
@@ -103,12 +103,10 @@ try {
     const ix = amm.swap(pid, accounts, { amountIn: 1000n, minOut: 1990n, aToB: true });
     assert.deepEqual([...ix.data], [3, ...le(1000, 8), ...le(1990, 8), 1]);
     assert.equal(ix.keys.length, 8);
-    assert.equal(amm.POOL_SIZE, 162);
-    const pool = amm.decodePool(Buffer.concat([k(1).toBytes(), k(2).toBytes(), k(3).toBytes(), k(4).toBytes(), k(5).toBytes(), Buffer.from([254, 253])]));
-    // 32 bytes until the compiler's IDL has a pubkey type.
-    assert.deepEqual([...pool.vaultB], [...k(5).toBytes()]);
-    assert.deepEqual([pool.bump, pool.authorityBump], [254, 253]);
-    assert.equal(amm.errorFor(6005).name, "Slippage");
+    assert.equal(amm.POOL_SIZE, 160);
+    const pool = amm.decodePool(Buffer.concat([k(1).toBytes(), k(2).toBytes(), k(3).toBytes(), k(4).toBytes(), k(5).toBytes()]));
+    assert.ok(pool.vaultB instanceof PublicKey && pool.vaultB.equals(k(5)));
+    assert.equal(amm.errorFor(6003).name, "Slippage");
     assert.equal(amm.errorFor(999), undefined);
   });
 
@@ -125,15 +123,39 @@ try {
     assert.ok(ix.keys[7].pubkey.equals(new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")));
     assert.deepEqual([...escrow.take(pid, { taker: k(1), escrow: k(2), maker: k(3), takerA: k(4), takerB: k(5), makerB: k(6), vault: k(7) }, {}).data], [1]);
     assert.equal(escrow.ESCROW_SIZE, 152);
-    assert.equal(escrow.errorFor(6005).name, "NotTheMakersAccount");
-    assert.equal(escrow.explainError({ InstructionError: [0, { Custom: 6003 }] }).name, "NotTheMaker");
+    assert.equal(escrow.errorFor(6004).name, "NotMintB");
+    assert.equal(escrow.explainError({ InstructionError: [0, { Custom: 6002 }] }).name, "NotTheMaker");
   });
 
   await test("vault: withdraw names the clock, and the errors", async () => {
     const ix = vault.withdraw(pid, { owner: k(1), vault: k(2) }, { lamports: 5n });
     assert.ok(ix.keys[2].pubkey.equals(new PublicKey("SysvarC1ock11111111111111111111111111111111")));
     assert.deepEqual([...ix.data], [2, ...le(5, 8)]);
-    assert.equal(vault.errorFor(6002).name, "StillLocked");
+    assert.equal(vault.errorFor(6000).name, "StillLocked");
+  });
+
+  await test("seeded accounts: derived from the IDL's seeds when left out", async () => {
+    // amm create: the pool from ("pool", mint a, mint b), then the authority
+    // from ("authority", pool).
+    const ix = amm.create(pid, { admin: k(1), mintA: k(3), mintB: k(4), vaultA: k(5), vaultB: k(6) }, {});
+    const [pool] = PublicKey.findProgramAddressSync([Buffer.from("pool"), k(3).toBuffer(), k(4).toBuffer()], pid);
+    const [authority] = PublicKey.findProgramAddressSync([Buffer.from("authority"), pool.toBuffer()], pid);
+    assert.ok(ix.keys[1].pubkey.equals(pool));
+    assert.ok(ix.keys[2].pubkey.equals(authority));
+    assert.ok(amm.findAuthorityAddress(pid, { pool })[0].equals(authority));
+    // Given explicitly, an address is used as it is.
+    assert.ok(amm.create(pid, { admin: k(1), pool: k(9), authority: k(8), mintA: k(3), mintB: k(4), vaultA: k(5), vaultB: k(6) }, {}).keys[1].pubkey.equals(k(9)));
+    // vault: ("vault", owner); token: ("mint") with no account seeds.
+    const [v, bump] = vault.findVaultAddress(pid, { owner: k(1) });
+    assert.ok(v.equals(PublicKey.findProgramAddressSync([Buffer.from("vault"), k(1).toBuffer()], pid)[0]));
+    assert.ok(bump >= 0 && bump < 256);
+    assert.ok(vault.withdraw(pid, { owner: k(1) }, { lamports: 1n }).keys[1].pubkey.equals(v));
+    assert.ok(token.findMintAddress(pid)[0].equals(PublicKey.findProgramAddressSync([Buffer.from("mint")], pid)[0]));
+  });
+
+  await test("vault: decodes the owner as a PublicKey", async () => {
+    const data = Buffer.concat([k(7).toBytes(), Buffer.from(new Uint8Array(16))]);
+    assert.ok(vault.decodeVault(data).owner.equals(k(7)));
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });

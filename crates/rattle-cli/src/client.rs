@@ -2,7 +2,7 @@
 //! The IDL itself is parsed and described in the rattle-build crate
 //! (crates/rattle-build/src/idl.rs) and in docs/clients.md.
 
-use rattle_build::idl::{AccountType, Idl, Ty};
+use rattle_build::idl::{AccountType, Idl, Instruction, Seed, Ty};
 use crate::Opts;
 use std::fmt::Write as _;
 
@@ -129,8 +129,16 @@ function concat(parts: Uint8Array[]): Buffer {
 
 "#,
     );
+    let finders = finders(idl);
+    for ((_, name, seeds), f) in finders.iter().filter(|(k, _)| k.0.is_empty()) {
+        finder(w, f, name, seeds);
+    }
+    for ((_, name, seeds), f) in finders.iter().filter(|(k, _)| !k.0.is_empty()) {
+        finder(w, f, name, seeds);
+    }
     for ix in &idl.instructions {
         let p = pascal(&ix.name);
+        let derived = derivable(ix);
         let _ = writeln!(w, "/** The accounts `{}` takes, in order. */", ix.name);
         let _ = writeln!(w, "export interface {p}Accounts {{");
         for a in &ix.accounts {
@@ -139,6 +147,10 @@ function concat(parts: Uint8Array[]): Buffer {
                 // Fixed by the program: optional, filled in when left out.
                 Some(addr) => {
                     let _ = writeln!(w, "  {}?: PublicKey; // {flags}; must be {addr}", camel(&a.name));
+                }
+                // A program address the client can derive: optional too.
+                None if derived.contains(&a.name) => {
+                    let _ = writeln!(w, "  {}?: PublicKey; // {flags}; derived from its seeds when left out", camel(&a.name));
                 }
                 None => {
                     let _ = writeln!(w, "  {}: PublicKey; // {flags}", camel(&a.name));
@@ -156,13 +168,29 @@ function concat(parts: Uint8Array[]): Buffer {
         let mut parts = vec![format!("Uint8Array.of({})", ix.discriminator.iter().map(u8::to_string).collect::<Vec<_>>().join(", "))];
         parts.extend(ix.args.iter().map(|f| encode(&f.ty, &format!("args.{}", camel(&f.name)))));
         let _ = writeln!(w, "  const data = concat([{}]);", parts.join(", "));
+        // Each account's key, in an order where seeds come before the
+        // addresses derived from them.
+        for name in resolution_order(ix, &derived) {
+            let a = ix.accounts.iter().find(|a| a.name == name).expect("an account of the instruction");
+            let given = format!("accounts.{}", camel(&a.name));
+            let value = match (&a.address, &a.seeds) {
+                (Some(addr), _) => format!("{given} ?? new PublicKey({})", js_string(addr)),
+                (None, Some(seeds)) if derived.contains(&a.name) => {
+                    let f = &finders[&finder_key(&ix.name, &a.name, seeds, &finders)];
+                    let args: Vec<String> = seed_accounts(seeds).iter().map(|s| format!("{}: k{}", camel(s), pascal(s))).collect();
+                    if args.is_empty() {
+                        format!("{given} ?? {f}(programId)[0]")
+                    } else {
+                        format!("{given} ?? {f}(programId, {{ {} }})[0]", args.join(", "))
+                    }
+                }
+                _ => given,
+            };
+            let _ = writeln!(w, "  const k{} = {value};", pascal(&a.name));
+        }
         let _ = writeln!(w, "  const keys = [");
         for a in &ix.accounts {
-            let key = match &a.address {
-                Some(addr) => format!("accounts.{} ?? new PublicKey({})", camel(&a.name), js_string(addr)),
-                None => format!("accounts.{}", camel(&a.name)),
-            };
-            let _ = writeln!(w, "    {{ pubkey: {key}, isWritable: {}, isSigner: {} }},", a.writable, a.signer);
+            let _ = writeln!(w, "    {{ pubkey: k{}, isWritable: {}, isSigner: {} }},", pascal(&a.name), a.writable, a.signer);
         }
         let _ = writeln!(w, "  ];");
         let _ = writeln!(w, "  return new TransactionInstruction({{ programId, keys, data }});");
@@ -257,7 +285,8 @@ mod tests {
         for want in [
             "export function swapExact(programId: PublicKey, accounts: SwapExactAccounts, args: SwapExactArgs)",
             "concat([Uint8Array.of(2), uint(args.amountIn, 8), Uint8Array.of(args.aToB ? 1 : 0), args.who.toBytes()])",
-            "{ pubkey: accounts.user, isWritable: true, isSigner: true },",
+            "const kUser = accounts.user;",
+            "{ pubkey: kUser, isWritable: true, isSigner: true },",
             "export const POOL_SIZE = 64;",
             "k: readUint(data, 48, 16),",
             "mint: new PublicKey(data.slice(16, 48)),",
@@ -271,7 +300,7 @@ mod tests {
         let ts = typescript(&Idl::parse(&fixed).unwrap());
         for want in [
             "  pool?: PublicKey; // writable; must be 11111111111111111111111111111111",
-            r#"{ pubkey: accounts.pool ?? new PublicKey("11111111111111111111111111111111"), isWritable: true, isSigner: false },"#,
+            r#"const kPool = accounts.pool ?? new PublicKey("11111111111111111111111111111111");"#,
         ] {
             assert!(ts.contains(want), "missing {want}\n{ts}");
         }
@@ -283,5 +312,148 @@ fn article(name: &str) -> &'static str {
     match name.chars().next().map(|c| c.to_ascii_lowercase()) {
         Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
         _ => "a",
+    }
+}
+
+type FinderKey = (String, String, Vec<Seed>);
+
+/// The address finders to generate: one per account name and seeds, named
+/// `find<Account>Address`; when two instructions give one name different
+/// seeds, the later ones are named for the instruction too (the key's first
+/// part is then the instruction's name).
+fn finders(idl: &Idl) -> std::collections::BTreeMap<FinderKey, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut by_name: std::collections::BTreeMap<String, Vec<Seed>> = std::collections::BTreeMap::new();
+    for ix in &idl.instructions {
+        for a in &ix.accounts {
+            let Some(seeds) = &a.seeds else { continue };
+            match by_name.get(&a.name) {
+                None => {
+                    by_name.insert(a.name.clone(), seeds.clone());
+                    out.insert((String::new(), a.name.clone(), seeds.clone()), format!("find{}Address", pascal(&a.name)));
+                }
+                Some(s) if s == seeds => {}
+                Some(_) => {
+                    out.insert((ix.name.clone(), a.name.clone(), seeds.clone()), format!("find{}{}Address", pascal(&ix.name), pascal(&a.name)));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn finder_key(ix: &str, name: &str, seeds: &[Seed], finders: &std::collections::BTreeMap<FinderKey, String>) -> FinderKey {
+    let shared = (String::new(), name.to_string(), seeds.to_vec());
+    if finders.contains_key(&shared) {
+        shared
+    } else {
+        (ix.to_string(), name.to_string(), seeds.to_vec())
+    }
+}
+
+fn seed_accounts(seeds: &[Seed]) -> Vec<&str> {
+    seeds
+        .iter()
+        .filter_map(|s| match s {
+            Seed::Account(a) => Some(a.as_str()),
+            Seed::Const(_) => None,
+        })
+        .collect()
+}
+
+fn finder(w: &mut String, f: &str, name: &str, seeds: &[Seed]) {
+    let accounts = seed_accounts(seeds);
+    let shown: Vec<String> = seeds
+        .iter()
+        .map(|s| match s {
+            Seed::Const(c) => js_string(c),
+            Seed::Account(a) => a.clone(),
+        })
+        .collect();
+    let _ = writeln!(w, "/** `{name}`'s address, the program's for the seeds ({}), and its bump. */", shown.join(", "));
+    if accounts.is_empty() {
+        let _ = writeln!(w, "export function {f}(programId: PublicKey): [PublicKey, number] {{");
+    } else {
+        let fields: Vec<String> = accounts.iter().map(|a| format!("{}: PublicKey", camel(a))).collect();
+        let _ = writeln!(w, "export function {f}(programId: PublicKey, seeds: {{ {} }}): [PublicKey, number] {{", fields.join("; "));
+    }
+    let parts: Vec<String> = seeds
+        .iter()
+        .map(|s| match s {
+            Seed::Const(c) => format!("new TextEncoder().encode({})", js_string(c)),
+            Seed::Account(a) => format!("seeds.{}.toBytes()", camel(a)),
+        })
+        .collect();
+    let _ = writeln!(w, "  return PublicKey.findProgramAddressSync([{}], programId);", parts.join(", "));
+    let _ = writeln!(w, "}}\n");
+}
+
+/// The instruction's seeded accounts whose seeds all resolve from its other
+/// accounts (directly, or through other derivable ones).
+fn derivable(ix: &Instruction) -> Vec<String> {
+    let mut known: Vec<String> = ix.accounts.iter().filter(|a| a.seeds.is_none()).map(|a| a.name.clone()).collect();
+    let mut out = Vec::new();
+    loop {
+        let next = ix.accounts.iter().find(|a| {
+            !known.contains(&a.name) && a.address.is_none() && a.seeds.as_ref().is_some_and(|s| seed_accounts(s).iter().all(|n| known.iter().any(|k| k == n)))
+        });
+        match next {
+            Some(a) => {
+                known.push(a.name.clone());
+                out.push(a.name.clone());
+            }
+            None => return out,
+        }
+    }
+}
+
+/// Every account's name, in an order where a derived address comes after
+/// the accounts its seeds name.
+fn resolution_order(ix: &Instruction, derived: &[String]) -> Vec<String> {
+    let mut order: Vec<String> = ix.accounts.iter().filter(|a| !derived.contains(&a.name)).map(|a| a.name.clone()).collect();
+    order.extend(derived.iter().cloned());
+    order
+}
+
+#[cfg(test)]
+mod seed_tests {
+    use super::*;
+
+    const IDL: &str = r#"{
+      "name": "v", "version": "0.1.0",
+      "instructions": [
+        { "name": "create", "discriminator": [0], "args": [], "accounts": [
+          { "name": "admin", "signer": true, "writable": true },
+          { "name": "pool", "writable": true, "seeds": [{ "const": "pool" }, { "account": "mint_a" }, { "account": "mint_b" }] },
+          { "name": "authority", "seeds": [{ "const": "authority" }, { "account": "pool" }] },
+          { "name": "mint_a" }, { "name": "mint_b" },
+          { "name": "config", "seeds": [{ "const": "config" }] } ] },
+        { "name": "other", "discriminator": [1], "args": [], "accounts": [
+          { "name": "config", "seeds": [{ "const": "settings" }] } ] }
+      ],
+      "accounts": [], "errors": []
+    }"#;
+
+    #[test]
+    fn derives_seeded_accounts_in_dependency_order() {
+        let idl = Idl::parse(IDL).unwrap();
+        let ts = typescript(&idl);
+        assert!(ts.contains("export function findPoolAddress(programId: PublicKey, seeds: { mintA: PublicKey; mintB: PublicKey }): [PublicKey, number]"), "{ts}");
+        assert!(ts.contains("export function findConfigAddress(programId: PublicKey): [PublicKey, number]"), "{ts}");
+        // The same name with other seeds gets the instruction's name.
+        assert!(ts.contains("export function findOtherConfigAddress(programId: PublicKey)"), "{ts}");
+        assert!(ts.contains("new TextEncoder().encode(\"settings\")"), "{ts}");
+        // The pool before the authority, whose seeds name it.
+        let pool = ts.find("const kPool = accounts.pool ?? findPoolAddress(programId, { mintA: kMintA, mintB: kMintB })[0];").unwrap();
+        let authority = ts.find("const kAuthority = accounts.authority ?? findAuthorityAddress(programId, { pool: kPool })[0];").unwrap();
+        assert!(pool < authority);
+        assert!(ts.contains("pool?: PublicKey; // writable; derived from its seeds when left out"));
+    }
+
+    #[test]
+    fn refuses_seeds_naming_a_missing_account() {
+        let bad = IDL.replace(r#"{ "account": "mint_b" }"#, r#"{ "account": "nobody" }"#);
+        let err = Idl::parse(&bad).unwrap_err();
+        assert!(err.contains("nobody"), "{err}");
     }
 }

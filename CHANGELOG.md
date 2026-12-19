@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+On Rattle-Svm 201c5d2 (not to be released on: see its security fixes).
+
+* Templates declare their program addresses (`#[seeds]`), mints and token
+  accounts, and type addresses as `Pubkey`: the token template's hand
+  checks are all gone, and the vault's address check is the compiler's.
+  The counter's error is now `NotTheAuthority` (the compiler's check 2010
+  is `WrongAuthority`).
+* Clients: `find<Account>Address` for every declared program address, and
+  instructions derive seeded accounts left out; `pubkey` fields are
+  `PublicKey`s.
+* Standard library: `rent_exempt` is the runtime's exact minimum
+  (`sol::rent_minimum`); `pda::with_bump` signs with an address the
+  compiler checked.
+* Release workflow: `macos-latest`; v0.1.0's macOS job never started, so
+  it has Linux and Windows binaries only.
+
 ## 0.1.0 (2026-12-19)
 
 The first release, on Rattle-Svm 96d7187.
