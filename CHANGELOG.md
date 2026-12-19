@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+* A program with a signed integer (`i8`..`i128`) or an array field
+  (`[T; N]`) in its instructions or accounts failed `rattle build`, `rattle
+  client` and `rattle new`'s summary: the IDL reader didn't know the types
+  compiler 0.2.0 writes for them. Clients now encode and read them (two's
+  complement; arrays as lists).
+
 ### Added
 
 * `rattle bench`: each instruction's compute units (calls, min, median,

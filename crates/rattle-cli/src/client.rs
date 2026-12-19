@@ -6,13 +6,32 @@ use rattle_build::idl::{AccountType, Idl, Instruction, Seed, Ty};
 use crate::Opts;
 use std::fmt::Write as _;
 
-fn ts_type(t: &Ty) -> &'static str {
+fn ts_type(t: &Ty) -> String {
     match t {
-        Ty::U8 | Ty::U16 | Ty::U32 => "number",
-        Ty::U64 | Ty::U128 | Ty::Ref(_) => "bigint",
-        Ty::Bool => "boolean",
-        Ty::Pubkey => "PublicKey",
-        Ty::Bytes(_) => "Uint8Array",
+        Ty::U8 | Ty::U16 | Ty::U32 | Ty::I8 | Ty::I16 | Ty::I32 => "number".into(),
+        Ty::U64 | Ty::U128 | Ty::I64 | Ty::I128 | Ty::Ref(_) => "bigint".into(),
+        Ty::Bool => "boolean".into(),
+        Ty::Pubkey => "PublicKey".into(),
+        Ty::Bytes(_) => "Uint8Array".into(),
+        Ty::Array(t, _) => format!("{}[]", ts_type(t)),
+    }
+}
+
+/// A TypeScript expression reading a `t` from `data` at the byte offset
+/// `at` (an expression); `depth` names nested arrays' indexes apart.
+fn read_expr(t: &Ty, at: &str, depth: usize) -> String {
+    match t {
+        Ty::Bool => format!("data[{at}] !== 0"),
+        Ty::Pubkey => format!("new PublicKey(data.slice({at}, {at} + 32))"),
+        Ty::Bytes(n) => format!("data.slice({at}, {at} + {n})"),
+        Ty::U64 | Ty::U128 | Ty::Ref(_) => format!("readUint(data, {at}, {})", t.size()),
+        Ty::I64 | Ty::I128 => format!("readInt(data, {at}, {})", t.size()),
+        Ty::I8 | Ty::I16 | Ty::I32 => format!("Number(readInt(data, {at}, {}))", t.size()),
+        Ty::Array(e, n) => {
+            let i = format!("i{depth}");
+            format!("Array.from({{ length: {n} }}, (_, {i}) => {})", read_expr(e, &format!("{at} + {i} * {}", e.size()), depth + 1))
+        }
+        t => format!("Number(readUint(data, {at}, {}))", t.size()),
     }
 }
 
@@ -47,6 +66,8 @@ fn encode(ty: &Ty, v: &str) -> String {
         Ty::Bool => format!("Uint8Array.of({v} ? 1 : 0)"),
         Ty::Pubkey => format!("{v}.toBytes()"),
         Ty::Bytes(n) => format!("fixed({v}, {n})"),
+        Ty::Array(e, n) => format!("concat(fixedArray({v}, {n}).map((x) => {}))", encode(e, "x")),
+        t if t.signed() => format!("int({v}, {})", t.size()),
         t => format!("uint({v}, {})", t.size()),
     }
 }
@@ -75,14 +96,7 @@ fn decoder(w: &mut String, a: &AccountType) {
     }
     let _ = writeln!(w, "  return {{");
     for (f, o) in a.fields.iter().zip(a.offsets()) {
-        let read = match &f.ty {
-            Ty::Bool => format!("data[{o}] !== 0"),
-            Ty::Pubkey => format!("new PublicKey(data.slice({o}, {}))", o + 32),
-            Ty::Bytes(n) => format!("data.slice({o}, {})", o + n),
-            Ty::U64 | Ty::U128 | Ty::Ref(_) => format!("readUint(data, {o}, {})", f.ty.size()),
-            t => format!("Number(readUint(data, {o}, {}))", t.size()),
-        };
-        let _ = writeln!(w, "    {}: {read},", camel(&f.name));
+        let _ = writeln!(w, "    {}: {},", camel(&f.name), read_expr(&f.ty, &o.to_string(), 0));
     }
     let _ = writeln!(w, "  }};");
     let _ = writeln!(w, "}}\n");
@@ -121,6 +135,25 @@ function readUint(data: Uint8Array, at: number, size: number): bigint {
   let x = 0n;
   for (let i = size - 1; i >= 0; i--) x = (x << 8n) | BigInt(data[at + i]);
   return x;
+}
+
+// Signed integers: two's complement.
+function int(v: number | bigint, size: number): Uint8Array {
+  const x = BigInt(v);
+  const half = 1n << BigInt(8 * size - 1);
+  if (x < -half || x >= half) throw new RangeError(`${v} doesn't fit in ${size} signed bytes`);
+  return uint(x < 0n ? x + 2n * half : x, size);
+}
+
+function readInt(data: Uint8Array, at: number, size: number): bigint {
+  const x = readUint(data, at, size);
+  const half = 1n << BigInt(8 * size - 1);
+  return x >= half ? x - 2n * half : x;
+}
+
+function fixedArray<T>(items: T[], size: number): T[] {
+  if (items.length !== size) throw new RangeError(`expected ${size} items, got ${items.length}`);
+  return items;
 }
 
 function fixed(bytes: Uint8Array, size: number): Uint8Array {
@@ -295,8 +328,8 @@ mod tests {
             "{ pubkey: kUser, isWritable: true, isSigner: true },",
             "export const POOL_SIZE = 64;",
             "k: readUint(data, 48, 16),",
-            "mint: new PublicKey(data.slice(16, 48)),",
             "bump: Number(readUint(data, 0, 1)),",
+            "mint: new PublicKey(data.slice(16, 16 + 32)),",
             "not a Packed: wrong discriminator",
             r#"6: { name: "Slippage", msg: "less out than \"min\"" },"#,
         ] {
@@ -445,6 +478,28 @@ fn resolution_order(ix: &Instruction, derived: &[String]) -> Vec<String> {
     let mut order: Vec<String> = ix.accounts.iter().filter(|a| !derived.contains(&a.name)).map(|a| a.name.clone()).collect();
     order.extend(derived.iter().cloned());
     order
+}
+
+#[cfg(test)]
+mod type_tests {
+    use super::*;
+
+    #[test]
+    fn encodes_and_reads_signed_integers_and_arrays() {
+        let idl = Idl::parse(r#"{ "name": "s", "instructions": [{ "name": "mv", "discriminator": 3, "args": [{ "name": "delta", "type": "i64" }, { "name": "small", "type": "i8" }] }],
+          "accounts": [{ "name": "A", "fields": [{ "name": "x", "type": "i16" }, { "name": "ws", "type": { "array": ["u64", 3] } }] }] }"#).unwrap();
+        let ts = typescript(&idl);
+        for want in [
+            "  delta: bigint;",
+            "  small: number;",
+            "int(args.delta, 8), int(args.small, 1)",
+            "  ws: bigint[];",
+            "x: Number(readInt(data, 0, 2)),",
+            "ws: Array.from({ length: 3 }, (_, i0) => readUint(data, 8 + i0 * 8, 8)),",
+        ] {
+            assert!(ts.contains(want), "missing {want}\n{ts}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -136,17 +136,7 @@ fn whats_next(dir: &Path, name: &str) -> String {
     let mut o = String::new();
     let idl = rattle_build::declared_idl(&dir.join("src").join("lib.rt"), name).ok().and_then(|text| Idl::parse(&text).ok());
     if let Some(idl) = idl.filter(|i| !i.instructions.is_empty()) {
-        let ty = |t: &Ty| match t {
-            Ty::U8 => "u8".to_string(),
-            Ty::U16 => "u16".to_string(),
-            Ty::U32 => "u32".to_string(),
-            Ty::U64 => "u64".to_string(),
-            Ty::U128 => "u128".to_string(),
-            Ty::Bool => "bool".to_string(),
-            Ty::Pubkey => "Pubkey".to_string(),
-            Ty::Bytes(n) => format!("[u8; {n}]"),
-            Ty::Ref(s) => format!("&{s}"),
-        };
+        let ty = |t: &Ty| t.rust();
         let _ = writeln!(o, "\nits instructions (src/lib.rt; the IDL lists them in full: rattle idl):");
         for ix in &idl.instructions {
             let args: Vec<String> = ix.args.iter().map(|f| format!("{}: {}", f.name, ty(&f.ty))).collect();

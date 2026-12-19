@@ -19,7 +19,8 @@
 //! `{ "ref": "Name" }` fields (8-byte references). Unknown fields are
 //! ignored, so either can grow.
 //!
-//! Types: u8, u16, u32, u64, u128, bool, pubkey, and `{ "bytes": N }`.
+//! Types: u8, u16, u32, u64, u128, i8, i16, i32, i64, i128 (two's
+//! complement), bool, pubkey, `{ "bytes": N }`, and `{ "array": [T, N] }`.
 //! Instruction data is the discriminator's bytes, then each argument
 //! little-endian, packed. Account data starts with the account type's
 //! discriminator (if any), then its fields by `layout`: "c" (Rattle's
@@ -35,9 +36,16 @@ pub enum Ty {
     U32,
     U64,
     U128,
+    I8,
+    I16,
+    I32,
+    I64,
+    I128,
     Bool,
     Pubkey,
     Bytes(usize),
+    /// `[T; N]`: N elements, one after another.
+    Array(Box<Ty>, usize),
     /// A reference to another struct: 8 bytes, an address.
     Ref(String),
 }
@@ -48,6 +56,11 @@ impl Ty {
             let n = n.as_u64().filter(|&n| n > 0 && n <= 10_240).ok_or("`bytes` needs a length from 1 to 10240")?;
             return Ok(Ty::Bytes(n as usize));
         }
+        if let Some(a) = v.get("array") {
+            let pair = a.as_array().filter(|p| p.len() == 2).ok_or("`array` needs [type, length]")?;
+            let n = pair[1].as_u64().filter(|&n| n > 0 && n <= 10_240).ok_or("an `array` needs a length from 1 to 10240")?;
+            return Ok(Ty::Array(Box::new(Ty::parse(&pair[0])?), n as usize));
+        }
         if let Some(r) = v.get("ref") {
             return Ok(Ty::Ref(r.as_str().ok_or("`ref` needs a struct's name")?.to_string()));
         }
@@ -57,29 +70,62 @@ impl Ty {
             "u32" => Ty::U32,
             "u64" => Ty::U64,
             "u128" => Ty::U128,
+            "i8" => Ty::I8,
+            "i16" => Ty::I16,
+            "i32" => Ty::I32,
+            "i64" => Ty::I64,
+            "i128" => Ty::I128,
             "bool" => Ty::Bool,
             "pubkey" => Ty::Pubkey,
-            other => return Err(format!("unknown type `{other}`: use u8, u16, u32, u64, u128, bool, pubkey or {{\"bytes\": N}}")),
+            other => return Err(format!("unknown type `{other}`: use u8..u128, i8..i128, bool, pubkey, {{\"bytes\": N}} or {{\"array\": [T, N]}}")),
         })
     }
 
     pub fn size(&self) -> usize {
         match self {
-            Ty::U8 | Ty::Bool => 1,
-            Ty::U16 => 2,
-            Ty::U32 => 4,
-            Ty::U64 | Ty::Ref(_) => 8,
-            Ty::U128 => 16,
+            Ty::U8 | Ty::I8 | Ty::Bool => 1,
+            Ty::U16 | Ty::I16 => 2,
+            Ty::U32 | Ty::I32 => 4,
+            Ty::U64 | Ty::I64 | Ty::Ref(_) => 8,
+            Ty::U128 | Ty::I128 => 16,
             Ty::Pubkey => 32,
             Ty::Bytes(n) => *n,
+            Ty::Array(t, n) => t.size() * n,
+        }
+    }
+
+    /// Whether it's a signed integer.
+    pub fn signed(&self) -> bool {
+        matches!(self, Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::I128)
+    }
+
+    /// The type as Rattle spells it.
+    pub fn rust(&self) -> String {
+        match self {
+            Ty::U8 => "u8".into(),
+            Ty::U16 => "u16".into(),
+            Ty::U32 => "u32".into(),
+            Ty::U64 => "u64".into(),
+            Ty::U128 => "u128".into(),
+            Ty::I8 => "i8".into(),
+            Ty::I16 => "i16".into(),
+            Ty::I32 => "i32".into(),
+            Ty::I64 => "i64".into(),
+            Ty::I128 => "i128".into(),
+            Ty::Bool => "bool".into(),
+            Ty::Pubkey => "Pubkey".into(),
+            Ty::Bytes(n) => format!("[u8; {n}]"),
+            Ty::Array(t, n) => format!("[{}; {n}]", t.rust()),
+            Ty::Ref(s) => format!("&{s}"),
         }
     }
 
     pub fn align(&self) -> usize {
         match self {
-            Ty::U16 => 2,
-            Ty::U32 => 4,
-            Ty::U64 | Ty::U128 | Ty::Ref(_) => 8,
+            Ty::U16 | Ty::I16 => 2,
+            Ty::U32 | Ty::I32 => 4,
+            Ty::U64 | Ty::U128 | Ty::I64 | Ty::I128 | Ty::Ref(_) => 8,
+            Ty::Array(t, _) => t.align(),
             _ => 1,
         }
     }
@@ -378,12 +424,24 @@ mod tests {
     }
 
     #[test]
+    fn reads_signed_integers_and_arrays() {
+        let text = r#"{ "name": "s", "instructions": [{ "name": "mv", "discriminator": 3, "args": [{ "name": "d", "type": "i64" }, { "name": "s", "type": "i8" }] }],
+          "accounts": [{ "name": "A", "fields": [{ "name": "x", "type": "i16" }, { "name": "ws", "type": { "array": ["u64", 3] } }, { "name": "m", "type": { "array": [{ "array": ["i32", 2] }, 2] } }] }] }"#;
+        let idl = Idl::parse(text).unwrap();
+        assert_eq!(idl.instructions[0].args[0].ty, Ty::I64);
+        let a = &idl.accounts[0];
+        assert_eq!(a.fields[1].ty, Ty::Array(Box::new(Ty::U64), 3));
+        assert_eq!((a.offsets(), a.size()), (vec![0, 8, 32], 48));
+        assert_eq!(a.fields[2].ty.rust(), "[[i32; 2]; 2]");
+    }
+
+    #[test]
     fn refuses_bad_idls() {
         for (text, want) in [
             ("{", "not valid JSON"),
             ("{}", "needs a `name`"),
             (r#"{"name":"a","instructions":[{"name":"x","discriminator":[1]},{"name":"y","discriminator":[1,2]}]}"#, "can't tell apart"),
-            (r#"{"name":"a","instructions":[{"name":"x","args":[{"name":"q","type":"i64"}]}]}"#, "unknown type `i64`"),
+            (r#"{"name":"a","instructions":[{"name":"x","args":[{"name":"q","type":"f64"}]}]}"#, "unknown type `f64`"),
             (r#"{"name":"a","instructions":[{"name":"bad name"}]}"#, "isn't a usable name"),
             (r#"{"name":"a","accounts":[{"name":"A","layout":"weird"}]}"#, "neither"),
         ] {
