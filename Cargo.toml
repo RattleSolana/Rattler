@@ -1,7 +1,8 @@
 [workspace]
 members = ["crates/rattle-build", "crates/rattle-cli"]
-# The standard library's VM tests pin their own toolchain and Solana crates.
-exclude = ["std/tests"]
+# The standard library's VM tests pin their own toolchain and Solana crates;
+# the examples are projects of their own.
+exclude = ["std/tests", "examples"]
 resolver = "2"
 
 [workspace.dependencies]

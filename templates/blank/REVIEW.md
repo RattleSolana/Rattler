@@ -78,6 +78,19 @@ For every account of every instruction:
 - [ ] **Edges**: 0, 1, the maximum, and one past each, are tested for
       every amount argument (the differential test picks them).
 
+## Bounded collections (`List<T, N>`)
+
+- [ ] **Capacity**: every `push` and `push_zeroed` is after a check for
+      a full list that returns the spec's error; an unchecked one aborts
+      the instruction, which is right only when the spec says a full list
+      can't happen.
+- [ ] **Compute**: every loop over a list (`for x in`, or `0..len()`)
+      fits in a transaction at the list's capacity: the benchmark's worst
+      case for each instruction, with the list full.
+- [ ] **Order**: `swap_remove` moves the last element into the hole; no
+      index stored elsewhere (in another account, in a client) points into
+      a list that's removed from.
+
 ## Time and order
 
 - [ ] **Clock**: times come from the clock sysvar, and the logic is right
@@ -89,6 +102,12 @@ For every account of every instruction:
 ## Calls to other programs
 
 - [ ] Every program called is the real one (checked address).
+- [ ] **Token programs**: the program says which it takes. SPL Token
+      only: `token::require_classic` (rattlec/token.rt) on every
+      instruction that touches tokens. Token-2022 too: its mints'
+      extensions are handled (transfer fees mean less arrives than was
+      sent; transfer hooks run the mint's code; a permanent delegate can
+      take a vault's tokens) or refused.
 - [ ] Program addresses sign only for what the program means them to.
 - [ ] After a call, the program re-reads anything the call could have
       changed (balances, lengths) before relying on it.

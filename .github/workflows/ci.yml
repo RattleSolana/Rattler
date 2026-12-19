@@ -45,6 +45,13 @@ jobs:
           key: std-${{ runner.os }}-${{ hashFiles('std/tests/Cargo.lock', 'std/tests/rust-toolchain.toml') }}
       - run: cargo test --release --locked
         working-directory: std/tests
+      # std/rattlec/ is rattlec's lib/ at the pinned commit, unchanged.
+      - name: The vendored typed CPI helpers are the pinned compiler's
+        run: |
+          rev=$(sed -n 's/^rattlec = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          for f in cpi system token; do
+            curl -fsSL "https://raw.githubusercontent.com/RattleSolana/rattlec/$rev/lib/$f.rt" | cmp - "std/rattlec/$f.rt"
+          done
 
   templates:
     name: Templates, through `rattle new`, `rattle test` (Rust and TypeScript) and `rattle bench`
@@ -79,6 +86,13 @@ jobs:
             rattle new "my-$t" --template "$t"
             (cd "my-$t" && rattle test && rattle test --ts && rattle bench --baseline bench.json && rattle client)
           done
+      # The worked example (docs/worked-example-vesting.md): its model's own
+      # tests, then the same as a template's.
+      - name: The worked example, examples/vesting
+        working-directory: examples/vesting
+        run: |
+          cargo test --locked --manifest-path model/Cargo.toml
+          rattle test && rattle test --ts && rattle bench --baseline bench.json
 
   clients:
     name: Generated TypeScript clients

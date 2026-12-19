@@ -1,0 +1,30 @@
+{
+  "instructions": {
+    "add_tranche": {
+      "calls": 289,
+      "max": 2989,
+      "median": 2989,
+      "min": 2986
+    },
+    "claim": {
+      "calls": 110,
+      "max": 25357,
+      "median": 4693,
+      "min": 4357
+    },
+    "create": {
+      "calls": 118,
+      "max": 41929,
+      "median": 22429,
+      "min": 20929
+    },
+    "revoke": {
+      "calls": 47,
+      "max": 10469,
+      "median": 4637,
+      "min": 4357
+    }
+  },
+  "program": "vesting",
+  "size": 54568
+}

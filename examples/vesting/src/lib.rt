@@ -1,0 +1,279 @@
+#![dialect(Rust)]
+//! vesting: a grantor locks tokens for a beneficiary, released in up to
+//! eight tranches, each at its own slot. The program spec.md describes,
+//! built the way docs/building-from-requirements.md describes; each rule
+//! cites the spec's id for it.
+//!
+//!   0  create()                          [grantor sw, beneficiary, mint, grant w @("grant", grantor, beneficiary, mint),
+//!                                         vault w, token program, associated token program, system program]
+//!   1  add_tranche(unlock_slot, amount)  [grantor s, grant w, mint, from w, vault w, token program]
+//!   2  claim()                           [beneficiary s, grant w, mint, vault w, to w, token program]
+//!   3  revoke()                          [grantor s, grant w, mint, vault w, to w, token program]
+//!
+//! What it shows of rattlec v0.4.0: a `List` of structs held in place in
+//! the account (the tranches), `for t in` over it, and the compiler's
+//! typed CPI helpers (rattlec/token.rt: `require_classic`,
+//! `create_ata_idempotent`, `transfer_checked`, signing as the grant with
+//! `cpi::signer_for`).
+
+use sol::*;
+
+// The compiler's typed CPI helpers; Rattler serves these files built in.
+#[path = "rattlec/cpi.rt"]
+mod cpi;
+#[path = "rattlec/token.rt"]
+mod token;
+
+/// Room for this many tranches in a grant (spec: R-5).
+const MAX_TRANCHES: u64 = 8;
+
+/// A tranche's states (spec: §3).
+const LOCKED: u8 = 0;
+const CLAIMED: u8 = 1;
+const REVOKED: u8 = 2;
+
+/// Offset of an SPL Token mint's decimals in its data.
+const MINT_DECIMALS: u64 = 44;
+
+/// One release: `amount` tokens, the beneficiary's from `unlock_slot`.
+#[repr(C)]
+struct Tranche {
+    unlock_slot: u64,
+    amount: u64,
+    state: u8,
+}
+
+#[repr(C)]
+struct Grant {
+    grantor: Pubkey,
+    beneficiary: Pubkey,
+    mint: Pubkey,
+    /// The grant's associated token account of the mint, which it owns.
+    vault: Pubkey,
+    /// Every token ever deposited, claimed and revoked (spec: INV-2).
+    deposited: u64,
+    claimed: u64,
+    revoked: u64,
+    decimals: u8,
+    tranches: List<Tranche, 8>,
+}
+
+/// The program's errors: codes from 6000, in the IDL and the log.
+#[error]
+enum VestingError {
+    /// Only the grant's grantor may do this (spec: R-3, R-7).
+    NotTheGrantor,
+    /// Only the grant's beneficiary may claim (spec: R-6).
+    NotTheBeneficiary,
+    /// The account isn't the grant's vault (spec: R-3).
+    WrongVault,
+    /// The mint isn't the grant's (spec: R-3).
+    WrongMint,
+    /// An amount must be more than zero (spec: R-4).
+    ZeroAmount,
+    /// The grant already has MAX_TRANCHES tranches (spec: R-5).
+    TooManyTranches,
+    /// No tranche is unlocked and unclaimed (spec: R-6).
+    NothingToClaim,
+    /// No tranche is still locked (spec: R-7).
+    NothingToRevoke,
+    /// The grant isn't at its own address (spec: R-8; defence in depth:
+    /// only `create` makes a Grant, and only at that address).
+    NotAtItsAddress,
+}
+
+#[accounts]
+struct Create {
+    #[signer]
+    #[writable]
+    grantor: Account,
+    beneficiary: Account,
+    #[mint]
+    mint: Account,
+    // One grant per grantor, beneficiary and mint, at an address with all
+    // three in its seeds: nobody else can create it first (spec: R-1, ATK-3).
+    #[seeds("grant", grantor, beneficiary, mint)]
+    #[writable]
+    #[init(payer = grantor)]
+    grant: Account<Grant>,
+    /// The grant's associated token account; the associated token program
+    /// checks the address.
+    #[writable]
+    vault: Account,
+    token_program: Account,
+    #[address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")]
+    associated_token_program: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Opens a grant from the signer to `beneficiary` in `mint`, with an empty
+/// vault and no tranches (spec: R-1, R-2).
+#[instruction(0)]
+fn create(a: &mut Create) -> u64 {
+    // SPL Token only: no Token-2022 mint's transfer fees or hooks to
+    // account for (spec: R-2, ATK-9).
+    let e = token::require_classic(a.token_program as u64);
+    if e != 0 {
+        return e;
+    }
+    let e = token::create_ata_idempotent(
+        a.grantor as u64,
+        a.vault as u64,
+        a.grant_info as u64,
+        a.mint as u64,
+        a.system_program as u64,
+        a.token_program as u64,
+        a.associated_token_program as u64,
+        0,
+    );
+    if e != 0 {
+        return e;
+    }
+    memcpy(a.grant.grantor.as_ptr(), a.grantor.key.as_ptr(), 32);
+    memcpy(a.grant.beneficiary.as_ptr(), a.beneficiary.key.as_ptr(), 32);
+    memcpy(a.grant.mint.as_ptr(), a.mint.key.as_ptr(), 32);
+    memcpy(a.grant.vault.as_ptr(), a.vault.key.as_ptr(), 32);
+    a.grant.decimals = load_u8(a.mint as u64 + cpi::ACC_DATA + MINT_DECIMALS);
+    0
+}
+
+#[accounts]
+struct AddTranche {
+    #[signer]
+    grantor: Account,
+    #[writable]
+    #[has_one(grantor, VestingError::NotTheGrantor)]
+    #[has_one(mint, VestingError::WrongMint)]
+    #[has_one(vault, VestingError::WrongVault)]
+    grant: Account<Grant>,
+    mint: Account,
+    /// The grantor's tokens; SPL Token checks they're the grantor's.
+    #[writable]
+    from: Account,
+    #[writable]
+    vault: Account,
+    token_program: Account,
+}
+
+/// Deposits `amount` from the grantor, the beneficiary's from
+/// `unlock_slot` (spec: R-3, R-4, R-5).
+#[instruction(1)]
+fn add_tranche(a: &mut AddTranche, unlock_slot: u64, amount: u64) -> u64 {
+    let e = token::require_classic(a.token_program as u64);
+    if e != 0 {
+        return e;
+    }
+    if amount == 0 {
+        return VestingError::ZeroAmount;
+    }
+    if a.grant.tranches.len() >= MAX_TRANCHES {
+        return VestingError::TooManyTranches;
+    }
+    let e = token::transfer_checked(a.from as u64, a.mint as u64, a.vault as u64, a.grantor as u64, a.token_program as u64, amount, a.grant.decimals, 0);
+    if e != 0 {
+        return e;
+    }
+    let t = a.grant.tranches.push_zeroed();
+    t.unlock_slot = unlock_slot;
+    t.amount = amount;
+    t.state = LOCKED;
+    a.grant.deposited += amount;
+    0
+}
+
+#[accounts]
+struct Claim {
+    #[signer]
+    beneficiary: Account,
+    #[writable]
+    #[has_one(beneficiary, VestingError::NotTheBeneficiary)]
+    #[has_one(mint, VestingError::WrongMint)]
+    #[has_one(vault, VestingError::WrongVault)]
+    grant: Account<Grant>,
+    mint: Account,
+    #[writable]
+    vault: Account,
+    /// Where the tokens go: any account of the mint (spec: R-6).
+    #[writable]
+    to: Account,
+    token_program: Account,
+}
+
+/// Pays the beneficiary every tranche unlocked and not yet claimed
+/// (spec: R-6).
+#[instruction(2)]
+fn claim(a: &mut Claim) -> u64 {
+    let e = token::require_classic(a.token_program as u64);
+    if e != 0 {
+        return e;
+    }
+    let now = slot();
+    let mut total = 0;
+    for t in a.grant.tranches {
+        if t.state == LOCKED && t.unlock_slot <= now {
+            t.state = CLAIMED;
+            total += t.amount;
+        }
+    }
+    if total == 0 {
+        return VestingError::NothingToClaim;
+    }
+    a.grant.claimed += total;
+    pay_out(a.grant, a.grant_info as u64, a.program_id, a.vault as u64, a.mint as u64, a.to as u64, a.token_program as u64, total)
+}
+
+#[accounts]
+struct Revoke {
+    #[signer]
+    grantor: Account,
+    #[writable]
+    #[has_one(grantor, VestingError::NotTheGrantor)]
+    #[has_one(mint, VestingError::WrongMint)]
+    #[has_one(vault, VestingError::WrongVault)]
+    grant: Account<Grant>,
+    mint: Account,
+    #[writable]
+    vault: Account,
+    /// Where the tokens go: any account of the mint.
+    #[writable]
+    to: Account,
+    token_program: Account,
+}
+
+/// Takes back every tranche still locked; unlocked ones stay the
+/// beneficiary's (spec: R-7).
+#[instruction(3)]
+fn revoke(a: &mut Revoke) -> u64 {
+    let e = token::require_classic(a.token_program as u64);
+    if e != 0 {
+        return e;
+    }
+    let now = slot();
+    let mut total = 0;
+    for t in a.grant.tranches {
+        if t.state == LOCKED && t.unlock_slot > now {
+            t.state = REVOKED;
+            total += t.amount;
+        }
+    }
+    if total == 0 {
+        return VestingError::NothingToRevoke;
+    }
+    a.grant.revoked += total;
+    pay_out(a.grant, a.grant_info as u64, a.program_id, a.vault as u64, a.mint as u64, a.to as u64, a.token_program as u64, total)
+}
+
+/// Moves `amount` from the vault to `to`, the grant signing as its own
+/// address ("grant", grantor, beneficiary, mint) (spec: R-8).
+fn pay_out(g: &Grant, grant: u64, program_id: u64, vault: u64, mint: u64, to: u64, token_program: u64, amount: u64) -> u64 {
+    cpi::cpi_seed(0, "grant".as_ptr(), 5);
+    cpi::cpi_seed(1, g.grantor.as_ptr(), 32);
+    cpi::cpi_seed(2, g.beneficiary.as_ptr(), 32);
+    cpi::cpi_seed(3, g.mint.as_ptr(), 32);
+    let n = cpi::signer_for(4, program_id, grant + cpi::ACC_KEY);
+    if n == 0 {
+        return VestingError::NotAtItsAddress;
+    }
+    token::transfer_checked(vault, mint, to, grant, token_program, amount, g.decimals, n)
+}

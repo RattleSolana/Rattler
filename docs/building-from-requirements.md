@@ -36,6 +36,11 @@ my-program/
   bench.json                       compute units, for CI
 ```
 
+[`examples/vesting`](../examples/vesting) went all the way through it: a
+grantor's tokens released to a beneficiary in up to eight tranches, from a
+spec to a filled-in `REVIEW.md`. [The worked example](worked-example-vesting.md)
+walks through it step by step.
+
 Not audited; neither is anything this produces. The path makes a program
 easier to get right and to review. An external audit before mainnet is
 still the last step.
@@ -103,6 +108,25 @@ writes and checks it:
 | a condition on an account | `#[constraint(cond, E::X)]` |
 | close it, rent to someone | `#[close(to = d)]` |
 | an error | a variant of the `#[error]` enum, in the spec's order |
+| a record inside an account | a `#[repr(C)]` struct as a field: read and written in place |
+| up to N of something in an account | `List<T, N>`, `T` a number, `Pubkey` or `#[repr(C)]` struct; `push`, `push_zeroed`, `swap_remove`, `contains`, `l[i]` |
+| for each of them | `for x in a.acct.list { .. }` (a struct element is a reference: assigning to it changes the account) |
+| only SPL Token, not Token-2022 | `token::require_classic(a.token_program as u64)` |
+| move tokens, a program address signing | `token::transfer_checked(.., cpi::signer_for(n, a.program_id, key))` |
+
+The last two come from the compiler's typed CPI helpers, which Rattler
+serves beside your program (see
+[Calling other programs](cpi-and-tokens.md#the-compilers-typed-helpers)):
+
+```rust
+#[path = "rattlec/cpi.rt"] mod cpi;
+#[path = "rattlec/token.rt"] mod token;
+```
+
+A list's N is the account's size and the bound of every loop over it:
+the spec states it, a full list is a rule with its own error (check
+`len()` before `push`; an unchecked `push` on a full list aborts), and the
+benchmark's worst case is measured with the list full.
 
 Write the rest in the handlers, and cite the spec's id beside each rule.
 See [Accounts](accounts.md), [Program addresses](pdas.md) and
@@ -147,6 +171,16 @@ the program. Then compare whatever state your spec has. A disagreement is
 a bug in the program, the model or the spec. Find out which, and fix it
 there.
 
+A comparison only says something about the outcomes it reaches. Count
+them (each instruction's success, and each error), and fail if one the
+spec names is never reached: then a `pick` that never fills a list or
+never finds an account that exists shows up as a failing test, not as
+false comfort. In the vesting example the first version of `pick` sent
+two thirds of its steps to grants that didn't exist and never filled
+one; the count caught it. Invariants about a step rather than a state (a
+record never changes back, an entry never goes away) need the state
+before it as well: the vesting model's `check_step` takes both.
+
 ## 6. The attacks (`tests/tests/attacks.rs`)
 
 The differential test checks the program does what the spec says. The
@@ -167,15 +201,19 @@ each class `REVIEW.md` lists that applies to the example:
 | ATK-8 | arithmetic one past each edge | fail with the spec's errors, never wrap |
 
 Aim each at every instruction it applies to, and add the ones your spec
-adds (closing, time, other programs). See [Testing](testing.md).
+adds (closing, time, other programs). A program that moves tokens adds
+one for the token program: Token-2022, and a program of the attacker's
+own, passed in its place (the vesting example's ATK-9). See
+[Testing](testing.md).
 
 ## 7. The review (`REVIEW.md`)
 
 A checklist of what goes wrong in programs like this, most of it from real
 reviews: each account's signer, owner, type and relations; squatting and
 front-running at creation; prefunding; closing; stuck funds; overflow,
-rounding and rounding-based griefing; unbounded accrual; time; calls to
-other programs; deploying. For each item, write where it's handled or why
+rounding and rounding-based griefing; unbounded accrual; bounded
+collections (capacity, compute, order); time; calls to other programs,
+including which token programs it takes; deploying. For each item, write where it's handled or why
 it doesn't apply. An item left blank is a finding.
 
 Go through it yourself first, then have someone else go through it, then

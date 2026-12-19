@@ -12,6 +12,32 @@
 //!   0  open()             [admin sw, tally w @("tally", admin), system program]
 //!   1  add(amount: u64)   [admin s, tally w]
 //!   2  sub(amount: u64)   [admin s, tally w]
+//!
+//! For what a tally doesn't need (rattlec 0.4.0; Rattler's
+//! examples/vesting uses each):
+//!
+//! * a collection in an account: `List<T, N>`, a length and room for N,
+//!   with `push`, `push_zeroed`, `swap_remove`, `contains`, `l[i]`; its N
+//!   is the account's size and every loop's bound, so write it in the spec;
+//! * a struct held in an account, or a `List` of them: a `#[repr(C)]`
+//!   struct as a field, read and written in place;
+//! * `for x in list { .. }`, over a `List`, array or slice (a struct
+//!   element is a reference: changing it changes the account);
+//! * calls to SPL Token, the associated token program and the system
+//!   program, typed and checked, from the compiler's helpers, which
+//!   Rattler serves beside this file:
+//!
+//!       #[path = "rattlec/cpi.rt"] mod cpi;
+//!       #[path = "rattlec/token.rt"] mod token;    // and rattlec/system.rt
+//!
+//!   `token::require_classic(a.token_program as u64)` refuses any program
+//!   but SPL Token (3000), Token-2022 included; `token::transfer_checked`,
+//!   `mint_to`, `burn`, `create_ata_idempotent` and the rest take accounts
+//!   as `a.name as u64` (`a.name_info as u64` for an `Account<T>`), and a
+//!   signer from `cpi::cpi_seed` and `cpi::signer_for` for a program
+//!   address. The standard library's own CPI helpers (`rattle::token`)
+//!   build their calls in the same part of the heap: set the seeds for a
+//!   call with the same set of helpers that makes it.
 
 use sol::*;
 

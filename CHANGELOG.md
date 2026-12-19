@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+* The compiler's typed CPI helpers, served beside every program:
+  `#[path = "rattlec/cpi.rt"] mod cpi;` (and `rattlec/system.rt`,
+  `rattlec/token.rt`) loads rattlec's own `lib/` files, copies of the
+  pinned compiler's, with no file on disk; `rattle lsp` serves them too
+  (`rattle-std:rattlec/token.rt`). They include
+  `token::require_classic`, which refuses Token-2022 for a program that
+  doesn't handle its extensions. CI checks the copies are byte for byte
+  the pinned compiler's.
+* `examples/vesting`, a worked example of building from requirements: a
+  grantor's SPL tokens released to a beneficiary in up to eight tranches,
+  from `spec.md` through the model, the tests and the program to a
+  filled-in `REVIEW.md`. It uses a `List` of held structs, `for x in`,
+  and the typed helpers. [docs/worked-example-vesting.md](docs/worked-example-vesting.md)
+  walks through it; CI tests it as it tests the templates.
+
+### Changed
+
+* `docs/building-from-requirements.md`: rattlec 0.4.0's lists, held
+  structs, `for x in` and typed helpers in the table of what to declare;
+  counting the differential test's outcomes, so a comparison that never
+  reaches an outcome fails; the token-program attack.
+* The `blank` template: its program's header lists those features and
+  how to load the helpers; its spec asks for each list's capacity; its
+  `REVIEW.md` adds bounded collections (capacity, compute, order) and
+  which token programs a program takes.
+
 ## 0.3.0 (2026-12-19)
 
 On rattlec 0.4.0 (f8f0eee).

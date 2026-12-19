@@ -88,9 +88,12 @@ impl Proxy {
     fn inject_beside(&mut self, uri: &str) {
         let Some(path) = uri.strip_prefix("file://").map(decode) else { return };
         let Some(dir) = Path::new(&path).parent() else { return };
-        let std_dir = dir.join("rattle");
-        for (file, text) in rattle_build::std_files() {
-            let p = std_dir.join(file);
+        let built_in = rattle_build::BUILT_IN.iter().flat_map(|(folder, files)| files.iter().map(move |(f, text)| (*folder, *f, *text)));
+        for (folder, file, text) in built_in {
+            let p = dir.join(folder).join(file);
+            // Named as `rattle/stdFile` takes it: std's by file name, the
+            // compiler's helpers as `rattlec/<file>`.
+            let file = if folder == "rattle" { file.to_string() } else { format!("{folder}/{file}") };
             let u = format!("file://{}", encode(&p.to_string_lossy()));
             if p.exists() || self.injected.contains_key(&u) {
                 continue;
@@ -98,11 +101,11 @@ impl Proxy {
             let open = obj(vec![
                 ("jsonrpc", s("2.0")),
                 ("method", s("textDocument/didOpen")),
-                ("params", obj(vec![("textDocument", obj(vec![("uri", s(u.clone())), ("languageId", s("rattle")), ("version", Json::Num(0.0)), ("text", s(*text))]))])),
+                ("params", obj(vec![("textDocument", obj(vec![("uri", s(u.clone())), ("languageId", s("rattle")), ("version", Json::Num(0.0)), ("text", s(text))]))])),
             ]);
             // Its own diagnostics are dropped: the file isn't the user's.
             let _ = self.server.handle(&open);
-            self.injected.insert(u, file.to_string());
+            self.injected.insert(u, file);
         }
     }
 
@@ -234,6 +237,7 @@ mod tests {
         input += &frame(&format!(r#"{{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{{"textDocument":{{"uri":{}}},"position":{{"line":6,"character":4}}}}}}"#, s(uri.clone()).text()));
         input += &frame(&format!(r#"{{"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{{"textDocument":{{"uri":{}}},"position":{{"line":7,"character":10}}}}}}"#, s(uri.clone()).text()));
         input += &frame(r#"{"jsonrpc":"2.0","id":4,"method":"rattle/stdFile","params":{"file":"pda.rt"}}"#);
+        input += &frame(r#"{"jsonrpc":"2.0","id":6,"method":"rattle/stdFile","params":{"file":"rattlec/token.rt"}}"#);
         input += &frame(&format!(r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":{},"version":2}},"contentChanges":[{{"text":{}}}]}}}}"#, s(uri.clone()).text(), s(bad).text()));
         input += &frame(r#"{"jsonrpc":"2.0","id":5,"method":"shutdown"}"#);
         input += &frame(r#"{"jsonrpc":"2.0","method":"exit"}"#);
@@ -255,6 +259,8 @@ mod tests {
         let def = if let Json::Arr(v) = def { v[0].clone() } else { def.clone() };
         assert_eq!(def.get("uri").str(), Some("rattle-std:/pda.rt"), "{}", by_id(3.0).text());
         assert!(by_id(4.0).get("result").str().unwrap().contains("pub fn seed"));
+        // The compiler's typed CPI helpers, by `rattlec/` and the name.
+        assert!(by_id(6.0).get("result").str().unwrap().contains("pub fn require_classic"));
     }
 
     #[test]

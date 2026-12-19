@@ -18,7 +18,7 @@ Rattler is the framework for writing Solana programs in Rattle: the
 |---|---|
 | [Accounts](accounts.md) | declaring accounts and what the compiler checks; reading and writing account data |
 | [Program addresses](pdas.md) | seeds, finding and checking addresses, signing with them |
-| [Calling other programs, and tokens](cpi-and-tokens.md) | the system program, SPL Token and Token-2022, associated token accounts, sysvars |
+| [Calling other programs, and tokens](cpi-and-tokens.md) | the system program, SPL Token and Token-2022, associated token accounts, sysvars, the compiler's typed helpers |
 | [The standard library](../std/README.md) | each module of `mod rattle;` |
 
 ## Shipping them
@@ -26,6 +26,7 @@ Rattler is the framework for writing Solana programs in Rattle: the
 | | |
 |---|---|
 | [Building from requirements](building-from-requirements.md) | one path from a spec to a reviewed program: the `blank` template's spec, model, differential and attack tests, and review checklist |
+| [Worked example: vesting](worked-example-vesting.md) | that path followed for a real program, from a spec to a filled-in review |
 | [Testing](testing.md) | tests in Solana's VM with litesvm, and attack tests |
 | [Deploying and verifying](deploying-and-verifying.md) | devnet, upgrades, and proving a deployed program is your source |
 | [Going to mainnet](going-to-mainnet.md) | a checklist: audit, upgrade authority, verifiable build, RPC, monitoring, bug bounty |

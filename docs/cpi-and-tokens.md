@@ -57,6 +57,39 @@ and one with a transfer hook needs more accounts than these calls pass, so
 they fail with it. Check the mint's extensions if your program accepts any
 Token-2022 mint.
 
+## The compiler's typed helpers
+
+rattlec ships its own CPI helpers (`lib/cpi.rt`, `lib/system.rt`,
+`lib/token.rt`), and Rattler serves the copies of the compiler it pins
+beside every program, under `rattlec/`, without a file on disk:
+
+```rust
+#[path = "rattlec/cpi.rt"] mod cpi;
+#[path = "rattlec/system.rt"] mod system;   // transfer, create_account, allocate, assign, create_or_adopt
+#[path = "rattlec/token.rt"] mod token;     // transfer_checked, mint_to, burn, close_account, approve,
+                                            // set_authority, create_ata_idempotent, ...
+```
+
+Each takes accounts as `a.name as u64` (`a.name_info as u64` for an
+`Account<T>`), checks the program account it calls, and returns 0 or an
+error code (`WRONG_PROGRAM`, 3000). `token::require_classic(token)` is 0
+only for SPL Token: Token-2022 too gets 3000, for a program that doesn't
+handle Token-2022's extensions. To sign as a program address, set its
+seeds and take the count:
+
+```rust
+cpi::cpi_seed(0, "grant".as_ptr(), 5);
+cpi::cpi_seed(1, g.grantor.as_ptr(), 32);
+let n = cpi::signer_for(2, a.program_id, a.grant_info as u64 + cpi::ACC_KEY);  // 0: not the address
+token::transfer_checked(vault, mint, to, a.grant_info as u64, token, amount, decimals, n)
+```
+
+They keep their seeds and call in the heap's first 1,377 bytes, which this
+library's calls use too. Either set is fine, and both in one program, as
+long as each call's seeds are set with the helpers of the set that makes
+it. [examples/vesting](../examples/vesting) uses them. CI checks the copies
+are byte for byte the pinned compiler's.
+
 ## Sysvars
 
 `rattle::sysvar` reads the clock and rent from their sysvar accounts,

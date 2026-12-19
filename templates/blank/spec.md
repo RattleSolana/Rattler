@@ -36,6 +36,9 @@ Anyone not listed is an attacker, and can sign anything they like.
 
 Every account the program owns: its address (seeds, and why they're
 unique and can't be taken first), its fields, and who pays its rent.
+A collection in an account is a `List<T, N>`: write its N here, with
+why it's enough. N fixes the account's size and bounds every loop over
+it, and a full list is a rule with an error of its own, in section 4.
 
 | Account | Address | Fields | Rent |
 |---|---|---|---|

@@ -23,18 +23,40 @@ pub const STD: &[(&str, &str)] = &[
     ("sysvar.rt", include_str!("../../../std/rattle/sysvar.rt")),
 ];
 
-/// Reads a program's files: from disk, or, for a `rattle/` file next to the
-/// root that isn't on disk, from the built-in standard library.
+/// The compiler's typed CPI helpers, rattlec v0.4.0's `lib/cpi.rt`,
+/// `lib/system.rt` and `lib/token.rt` (unchanged copies; CI checks them
+/// against the pinned compiler). A program loads them from `rattlec/`
+/// next to its root file:
+///
+/// ```text
+/// #[path = "rattlec/cpi.rt"]
+/// mod cpi;
+/// #[path = "rattlec/token.rt"]
+/// mod token;
+/// ```
+pub const RATTLEC_LIB: &[(&str, &str)] = &[
+    ("cpi.rt", include_str!("../../../std/rattlec/cpi.rt")),
+    ("system.rt", include_str!("../../../std/rattlec/system.rt")),
+    ("token.rt", include_str!("../../../std/rattlec/token.rt")),
+];
+
+/// The built-in folders next to a program's root file, and their files.
+pub const BUILT_IN: &[(&str, &[(&str, &str)])] = &[("rattle", STD), ("rattlec", RATTLEC_LIB)];
+
+/// Reads a program's files: from disk, or, for a `rattle/` or `rattlec/`
+/// file next to the root that isn't on disk, from the built-in ones.
 fn reader(source: &Path) -> impl FnMut(&str) -> Option<String> {
-    let std_dir = source.parent().map(|d| d.join("rattle")).unwrap_or_default();
+    let root_dir = source.parent().map(Path::to_path_buf).unwrap_or_default();
     move |name: &str| -> Option<String> {
         if let Ok(s) = std::fs::read_to_string(name) {
             return Some(s);
         }
         let path = Path::new(name);
-        if path.parent() == Some(std_dir.as_path()) {
-            let file = path.file_name()?.to_str()?;
-            return STD.iter().find(|(f, _)| *f == file).map(|(_, s)| s.to_string());
+        let file = path.file_name()?.to_str()?;
+        for (dir, files) in BUILT_IN {
+            if path.parent() == Some(root_dir.join(dir).as_path()) {
+                return files.iter().find(|(f, _)| *f == file).map(|(_, s)| s.to_string());
+            }
         }
         None
     }
@@ -81,9 +103,14 @@ pub fn std_files() -> &'static [(&'static str, &'static str)] {
     STD
 }
 
-/// A standard library file's text.
+/// A built-in file's text: a standard library file by name (`cpi.rt`),
+/// or one of the compiler's helpers by `rattlec/` and its name.
 pub fn std_file(name: &str) -> Option<&'static str> {
-    STD.iter().find(|(f, _)| *f == name).map(|(_, t)| *t)
+    let (files, name) = match name.strip_prefix("rattlec/") {
+        Some(n) => (RATTLEC_LIB, n),
+        None => (STD, name),
+    };
+    files.iter().find(|(f, _)| *f == name).map(|(_, t)| *t)
 }
 
 /// The program's interface in Anchor's IDL format (spec 0.1.0), for
@@ -110,4 +137,38 @@ pub fn compiler_version() -> String {
         .and_then(|l| l.split("rev = \"").nth(1))
         .map(|r| r.chars().take(7).collect())
         .unwrap_or_else(|| "unknown".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program in a fresh folder loads the compiler's typed CPI helpers
+    /// from `rattlec/`, which isn't on disk, and std from `rattle/`.
+    #[test]
+    fn serves_the_compilers_lib_beside_the_root() {
+        let dir = std::env::temp_dir().join(format!("rattle-build-lib-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.join("lib.rt");
+        std::fs::write(
+            &root,
+            r#"use sol::*;
+mod rattle;
+#[path = "rattlec/cpi.rt"]
+mod cpi;
+#[path = "rattlec/system.rt"]
+mod system;
+#[path = "rattlec/token.rt"]
+mod token;
+#[accounts]
+struct Check { token: Account }
+#[instruction(0)]
+fn check(a: &Check) -> u64 { token::require_classic(a.token as u64) }
+"#,
+        )
+        .unwrap();
+        let out = compile(&root);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(out.is_ok(), "{}", out.unwrap_err());
+    }
 }
