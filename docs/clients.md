@@ -16,13 +16,26 @@ For `@solana/web3.js` (1.x). For each instruction, a function returning a
 `TransactionInstruction`, with typed accounts and arguments:
 
 ```ts
-import { increment, decodeCounter, errorFor } from "./target/client/my-counter.ts";
+import { increment, fetchCounter, explainError } from "./target/client/my-counter.ts";
 
 const ix = increment(programId, { counter, authority: wallet.publicKey }, { amount: 5n });
-const c = decodeCounter((await connection.getAccountInfo(counter))!.data);
-console.log(c.count, c.authority.toBase58());
-errorFor(5);  // { name: "WrongAuthority", msg: "only the counter's authority may add to it" }
+const c = await fetchCounter(connection, counter, programId); // null if there's no account
+console.log(c?.count);
+
+try {
+  await sendAndConfirmTransaction(connection, new Transaction().add(ix), [wallet]);
+} catch (e) {
+  console.log(explainError(e)); // { code: 6000, name: "WrongAuthority", msg: ... }
+}
 ```
+
+For every account type there's `decodeX(data)` and `fetchX(connection,
+address, programId?)`; with `programId`, an account owned by another program
+is refused. `explainError` finds the program's error code in whatever
+web3.js threw (a `SendTransactionError`, an `InstructionError` status, or a
+message) and adds the name the program gave it: from its `#[error]` enum, or
+one of the generated checks' codes (`MissingSignature`, `WrongOwner`, ...).
+`errorFor(code)` looks one up directly.
 
 `u8`–`u32` are `number`s, `u64` and `u128` are `bigint`s, `pubkey` is a
 `PublicKey`, `bool` a `boolean`, bytes a `Uint8Array`. Encoding refuses

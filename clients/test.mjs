@@ -73,6 +73,24 @@ try {
     assert.throws(() => counter.decodeCounter(data.subarray(0, 39)), /needs 40 bytes/);
   });
 
+  await test("counter: names its own errors, from any shape web3.js gives", async () => {
+    assert.equal(counter.errorFor(6000).name, "WrongAuthority");
+    const named = (e) => { const r = counter.explainError(e); return r && [r.code, r.name]; };
+    assert.deepEqual(named({ InstructionError: [0, { Custom: 6000 }] }), [6000, "WrongAuthority"]);
+    assert.deepEqual(named(new Error("Transaction simulation failed: Error processing Instruction 0: custom program error: 0x1770")), [6000, "WrongAuthority"]);
+    assert.deepEqual(named({ transactionError: { message: "x", err: { InstructionError: [1, { Custom: 6000 }] } } }), [6000, "WrongAuthority"]);
+    assert.deepEqual(named("Custom(2002)"), [2002, "MissingSignature"]);
+    assert.equal(counter.explainError(new Error("blockhash not found")), undefined);
+  });
+
+  await test("counter: fetches and decodes an account", async () => {
+    const data = Buffer.concat([k(7).toBytes(), le(5, 8)]);
+    const connection = { getAccountInfo: async (a) => (a.equals(k(9)) ? { data, owner: pid } : null) };
+    assert.equal((await counter.fetchCounter(connection, k(9), pid)).count, 5n);
+    assert.equal(await counter.fetchCounter(connection, k(8)), null);
+    await assert.rejects(counter.fetchCounter(connection, k(9), k(3)), /isn't owned by the program/);
+  });
+
   await test("counter: refuses an amount that doesn't fit", async () => {
     assert.throws(() => counter.increment(pid, { counter: k(1), authority: k(2) }, { amount: 1n << 64n }), RangeError);
     assert.throws(() => counter.increment(pid, { counter: k(1), authority: k(2) }, { amount: -1n }), RangeError);

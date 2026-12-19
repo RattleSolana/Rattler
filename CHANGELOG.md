@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* Compiler pinned to Rattle-Svm `96d7187` (enums and `match`, `#[error]`
+  enums, `for` loops, array fields). The counter template's error is an
+  `#[error]` enum, so its name is in the IDL and the log.
+* Generated clients: `fetchX(connection, address)` for every account type,
+  and `explainError(e)`, which names the program error behind whatever
+  web3.js threw.
+
 The framework moves into its own repository, from Rattle-Svm.
 
 * `rattle`: `new` (counter, token and amm templates), `build`, `test`,
