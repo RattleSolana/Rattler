@@ -75,7 +75,7 @@ jobs:
       - name: Make and test a project from each template
         run: |
           mkdir -p "$RUNNER_TEMP/projects" && cd "$RUNNER_TEMP/projects"
-          for t in counter token amm escrow vault staking multisig; do
+          for t in counter blank token amm escrow vault staking multisig; do
             rattle new "my-$t" --template "$t"
             (cd "my-$t" && rattle test && rattle test --ts && rattle bench --baseline bench.json && rattle client)
           done

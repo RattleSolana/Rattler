@@ -1,0 +1,194 @@
+# Building a program from requirements
+
+One path from "here is what it must do" to a program someone can review,
+the same every time. Each step leaves a file behind, and each file answers
+to the one before it:
+
+```text
+spec.md  ->  model/  ->  src/lib.rt  ->  tests/ (examples, differential, attacks)  ->  REVIEW.md
+ what        the same     the program     each checked against the others              what a
+ it must     in plain                                                                  person
+ do          Rust                                                                      checks
+```
+
+The `blank` template starts a project with all of it in place, wired
+together and passing, around a small example (a tally an admin adds to and
+takes from, up to a cap). You replace the example step by step; the tests
+tell you when the pieces disagree.
+
+```console
+rattle new my-program --template blank
+cd my-program
+rattle test          # the examples, the differential test, the attacks
+```
+
+```text
+my-program/
+  spec.md                       1. the requirements
+  model/src/lib.rs              2. the reference model
+  src/lib.rt                    3. the program
+  tests/tests/program.rs        4. the spec's examples
+  tests/tests/differential.rs   5. the program against the model
+  tests/tests/attacks.rs        6. the attacks
+  tests/tests/common/mod.rs        what the tests share
+  tests/ts/program.test.ts         the program through its client
+  REVIEW.md                     7. the review checklist
+  bench.json                       compute units, for CI
+```
+
+Not audited; neither is anything this produces. The path makes a program
+easier to get right and to review. An external audit before mainnet is
+still the last step.
+
+## 1. The spec (`spec.md`)
+
+Write what the program must do before writing it. The template's
+`spec.md` has the sections to fill in, each a question the spec has to
+answer:
+
+1. **Purpose**: who uses it, for what, and what it holds.
+2. **Actors**: every kind of key that signs, and what it's trusted with.
+   Anyone not listed is an attacker.
+3. **State**: every account the program owns, with its address. Say why
+   the address is unique and why no one can create it first: seeds made
+   only of public values (two mints, a constant) let anyone take them.
+4. **Instructions**: for each, the accounts, the arguments, the rules in
+   the order they're checked, and the errors.
+5. **Invariants**: what's true after every instruction, whatever was sent.
+6. **Threats**: what an attacker would try, and which rule stops it.
+7. **Out of scope**: what it deliberately doesn't do.
+8. **Examples**: concrete cases, each of which becomes a test.
+9. **Open questions**: the program isn't ready for review while there are
+   any.
+
+Give every rule an id: `R-1` for rules, `INV-1` for invariants, `ATK-1`
+for threats. The model, the program and the tests cite them, so a reviewer
+can go from a sentence of the spec to the line that enforces it and the
+test that proves it.
+
+## 2. The reference model (`model/`)
+
+The spec again, as a plain Rust library: the state as ordinary structs and
+maps, and one function, `apply`, that takes an instruction and either
+changes the state or returns why it can't. There's no Solana in it: no
+accounts, bytes or signatures. It's the version of the program you can
+read in one sitting and believe.
+
+* Write the rules in the spec's order, and check them in the order the
+  program will: the account checks the compiler generates first (they run
+  as the accounts load), then the handler's.
+* Use checked arithmetic, and no clever encodings: if the model and the
+  program disagree, it should be because the program is wrong.
+* Each error has the program's code (`Error::code`): the spec's errors
+  from 6000 in the order of the program's `#[error]` enum, and the
+  compiler's generated checks (`rattle idl` lists them) for the rules the
+  program declares instead of writing.
+* `check_invariants` checks every invariant over the whole state.
+
+`cargo test --manifest-path model/Cargo.toml` runs the model's own tests:
+the spec's examples, against the model alone.
+
+## 3. The program (`src/lib.rt`)
+
+Now write the program. Declare what can be declared, and the compiler
+writes and checks it:
+
+| The spec says | Write |
+|---|---|
+| a key must sign | `#[signer]` |
+| an account of a type, owned by the program | `Account<T>` |
+| the account at an address from seeds | `#[seeds(..)]` |
+| create it, paid by someone | `#[init(payer = p)]` (tolerates a prefunded address) |
+| a stored key must match an account passed | `#[has_one(field, E::X)]` |
+| a condition on an account | `#[constraint(cond, E::X)]` |
+| close it, rent to someone | `#[close(to = d)]` |
+| an error | a variant of the `#[error]` enum, in the spec's order |
+
+Write the rest in the handlers, and cite the spec's id beside each rule.
+See [Accounts](accounts.md), [Program addresses](pdas.md) and
+[Calling other programs](cpi-and-tokens.md).
+
+## 4. The examples (`tests/tests/program.rs`)
+
+One test per example in the spec, through the real program in Solana's VM
+(litesvm, with mainnet's features). They show the program does what the
+spec says in the cases someone thought of.
+
+## 5. The differential test (`tests/tests/differential.rs`)
+
+This covers the cases nobody thought of. It generates random sequences of
+instructions, from several signers, on their own accounts and on each
+other's, with amounts chosen near the edges (0, 1, the cap, one past what's
+held). Each step goes through both the model and the program. After every
+step, the test checks that:
+
+* the results match: both succeeded, or both failed with the same code;
+* every account holds what the model holds;
+* the model's invariants hold.
+
+A failure prints the case's seed, the step, and every step before it:
+
+```text
+seed 0, step 3: the program and the model disagree
+  0: signer 1 on 1's tally: Sub(1000000000000) -> model Err(Some(2004)), program Err(Some(2004))
+  1: signer 0 on 0's tally: Open -> model Ok(()), program Ok(())
+  2: signer 2 on 2's tally: Add(1) -> model Err(Some(2004)), program Err(Some(2004))
+  3: signer 0 on 0's tally: Add(1000000000000) -> model Ok(()), program Err(Some(6001))
+```
+
+(That one is an off-by-one, `>=` for `>` in the cap check, planted to show
+the test catches it.) `DIFF_SEED=0 rattle test differential` replays that
+case alone; `DIFF_CASES=1000 rattle test differential` runs more cases
+than the quick default.
+
+To adapt it to your spec, change two functions: `pick`, which chooses an
+instruction and its arguments, and `run`, which sends that instruction to
+the program. Then compare whatever state your spec has. A disagreement is
+a bug in the program, the model or the spec. Find out which, and fix it
+there.
+
+## 6. The attacks (`tests/tests/attacks.rs`)
+
+The differential test checks the program does what the spec says. The
+attack tests check it refuses what the spec forbids when an attacker
+crafts the accounts and the bytes. They also check every account check
+the compiler generates is actually declared. The template has one test for
+each class `REVIEW.md` lists that applies to the example:
+
+| | Tries | Must |
+|---|---|---|
+| ATK-1 | the admin's key without the admin's signature | fail: missing signature |
+| ATK-2 | someone else's account, signed by the attacker | fail: `NotTheAdmin` |
+| ATK-3 | creating someone's account before they do | land on the attacker's own address |
+| ATK-4 | initializing again, to reset it | fail: account in use; nothing changes |
+| ATK-5 | sending lamports to the address first, so it can't be created | still create it |
+| ATK-6 | a forged account with the right bytes, owned by another program, or this one without the type's discriminator | fail: owner, then type |
+| ATK-7 | an address that isn't from the seeds | fail |
+| ATK-8 | arithmetic one past each edge | fail with the spec's errors, never wrap |
+
+Aim each at every instruction it applies to, and add the ones your spec
+adds (closing, time, other programs). See [Testing](testing.md).
+
+## 7. The review (`REVIEW.md`)
+
+A checklist of what goes wrong in programs like this, most of it from real
+reviews: each account's signer, owner, type and relations; squatting and
+front-running at creation; prefunding; closing; stuck funds; overflow,
+rounding and rounding-based griefing; unbounded accrual; time; calls to
+other programs; deploying. For each item, write where it's handled or why
+it doesn't apply. An item left blank is a finding.
+
+Go through it yourself first, then have someone else go through it, then
+an external auditor.
+
+## Then
+
+* `rattle bench --save bench.json` once the program does what the spec
+  says; CI fails if an instruction's compute units grow past it.
+* `rattle client` for the frontend; `tests/ts/program.test.ts` shows it
+  in use.
+* Devnet ([Deploying and verifying](deploying-and-verifying.md)), then
+  [Going to mainnet](going-to-mainnet.md).
+
+When the spec changes, go round again in the same order: the spec, the
+model, the program. The tests say when they agree.

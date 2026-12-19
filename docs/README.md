@@ -25,6 +25,7 @@ Rattler is the framework for writing Solana programs in Rattle: the
 
 | | |
 |---|---|
+| [Building from requirements](building-from-requirements.md) | one path from a spec to a reviewed program: the `blank` template's spec, model, differential and attack tests, and review checklist |
 | [Testing](testing.md) | tests in Solana's VM with litesvm, and attack tests |
 | [Deploying and verifying](deploying-and-verifying.md) | devnet, upgrades, and proving a deployed program is your source |
 | [Going to mainnet](going-to-mainnet.md) | a checklist: audit, upgrade authority, verifiable build, RPC, monitoring, bug bounty |
@@ -45,6 +46,7 @@ Rattler is the framework for writing Solana programs in Rattle: the
 | Template | Shows |
 |---|---|
 | `counter` | declared accounts and instructions, an `#[error]` enum, the IDL |
+| `blank` | the start of a program built from requirements: `spec.md`, a reference model, a differential test against it, attack tests, `REVIEW.md` ([the path](building-from-requirements.md)) |
 | `token` | an SPL token whose mint authority is a program address; only the program's upgrade authority may create it |
 | `amm` | a constant-product pool: vaults, signed transfers, rounding in the pool's favour |
 | `escrow` | a token swap between two people, through a vault the program owns; attack tests |

@@ -1,0 +1,103 @@
+# {{name}}: review checklist
+
+Go through this before anyone else reviews the program, and again before
+an external audit. For each item: tick it, and write where it's handled
+(the line, the attribute, the test), or why it can't apply. An item left
+blank is a finding. Most come from bugs found in real reviews of programs
+like this one; the ones that look obvious are the ones that get missed.
+
+The tests make some of this mechanical. `rattle test` runs the spec's
+examples (`tests/tests/program.rs`), the program against its model
+(`tests/tests/differential.rs`) and the attacks (`tests/tests/attacks.rs`).
+The rest needs a person reading the code next to `spec.md`.
+
+## The spec
+
+- [ ] `spec.md` has no open questions left (section 9).
+- [ ] Every rule (R-n) and invariant (INV-n) is enforced by a line of
+      `src/lib.rt` that cites it, and modelled in `model/`.
+- [ ] Every threat (ATK-n) has a test in `tests/tests/attacks.rs`.
+- [ ] The model's errors are the program's, in the same order, with the
+      same codes (`model::Error::code`).
+
+## Each instruction's accounts
+
+For every account of every instruction:
+
+- [ ] **Signer**: every key whose authority the instruction uses signs
+      (`#[signer]`). (Missing signer.)
+- [ ] **Writable**: only what the instruction changes is `#[writable]`.
+- [ ] **Owner and type**: every account the program reads data from is
+      `Account<T>` (owner and discriminator checked), or a declared token
+      account or mint (`#[token]`, `#[mint]`). (Forged account.)
+- [ ] **Relations**: a stored key the instruction relies on is checked
+      against the account passed (`#[has_one]`). (Someone else's account.)
+- [ ] **Program addresses**: every derived account is checked against its
+      seeds (`#[seeds]`), and every program called is checked
+      (`#[address]`, or the standard library's checked calls). (Wrong
+      derived address; fake program.)
+- [ ] **Duplicates**: the same account passed twice can't be used as two
+      (the compiler refuses repeats of declared accounts; check any read
+      with `nth_account`).
+
+## Creating, closing, resizing
+
+- [ ] **Squatting**: no account a user needs can be created first by
+      someone else. Seeds that are only public values (mints, a constant)
+      let anyone take the address: put the owner's key in them, or make
+      creation permissionless with nothing to gain by being first.
+- [ ] **Front-running initialization**: a one-time setup (a config, an
+      admin) can't be called by someone else between the deploy and the
+      deployer's call: require the program's upgrade authority, or fix the
+      admin in the program.
+- [ ] **Prefunding**: every create tolerates lamports already at the
+      address (`#[init(payer)]` or `create_or_adopt`, never a bare
+      `system_create_account`).
+- [ ] **Re-initialization**: an account can't be initialized again to
+      reset it.
+- [ ] **Closing**: a closed account's lamports go to the right key, its
+      data is zeroed, and nothing later in the same transaction can use it
+      (`#[close]`).
+- [ ] **Stuck funds**: every token and lamport the program takes in has a
+      way out for someone entitled to it: rent of closed records, forfeited
+      or leftover rewards, dust from rounding.
+
+## Arithmetic
+
+- [ ] **Overflow**: every addition and multiplication is checked (Rattle's
+      are, and abort) or proven bounded, including in u128; no `as`
+      narrowing that can drop bits.
+- [ ] **Rounding**: every division rounds in the program's favour, and
+      the direction is written down.
+- [ ] **Griefing by rounding**: an operation anyone can call often (an
+      update, a crank) can't shrink what others get by rounding each time:
+      carry remainders forward.
+- [ ] **Accrual**: nothing accrues without a bound (a cap, a funded
+      amount, an end time), and reward maths can never block a user's
+      principal from coming out.
+- [ ] **Edges**: 0, 1, the maximum, and one past each, are tested for
+      every amount argument (the differential test picks them).
+
+## Time and order
+
+- [ ] **Clock**: times come from the clock sysvar, and the logic is right
+      when time jumps (no blocks for hours) or doesn't move (two
+      instructions in one slot).
+- [ ] **Ordering**: any two instructions in either order, or in one
+      transaction, leave a state the spec allows.
+
+## Calls to other programs
+
+- [ ] Every program called is the real one (checked address).
+- [ ] Program addresses sign only for what the program means them to.
+- [ ] After a call, the program re-reads anything the call could have
+      changed (balances, lengths) before relying on it.
+
+## Deploying
+
+- [ ] The build is reproducible: `rattle verify` matches the deployed
+      program.
+- [ ] The upgrade authority is planned: a multisig with a timelock, or
+      none ([going to mainnet](https://github.com/RattleSolana/Rattler/blob/main/docs/going-to-mainnet.md)).
+- [ ] The program has been run on devnet through its client.
+- [ ] An external audit, before it holds anyone's money.

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+* `rattle new --template blank`: the start of a program built from
+  requirements, with every piece wired together and passing around a
+  small example. It has `spec.md` (requirements with ids the code and
+  tests cite), `model/` (the spec as a plain Rust reference model), a
+  differential test that runs random instruction sequences through the
+  model and the program and requires the same results and state, attack
+  tests for eight classes of attack, and `REVIEW.md` (a review checklist
+  drawn from real findings). [Building from
+  requirements](docs/building-from-requirements.md) describes the path
+  end to end.
+
 ### Changes
 
 * The compiler's repository is now

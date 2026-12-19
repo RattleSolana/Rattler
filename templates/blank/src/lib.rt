@@ -1,0 +1,97 @@
+#![dialect(Rust)]
+//! {{name}}: the program spec.md describes.
+//!
+//! Built the one way docs/building-from-requirements.md describes:
+//! spec.md (what it must do), model/ (the same in plain Rust), this file,
+//! then tests that hold the two to each other (tests/tests/differential.rs)
+//! and to the attacks REVIEW.md lists (tests/tests/attacks.rs).
+//!
+//! What's here is an example to replace: a tally its admin adds to and
+//! takes from, never past CAP. Each rule cites the spec's id for it.
+//!
+//!   0  open()             [admin sw, tally w @("tally", admin), system program]
+//!   1  add(amount: u64)   [admin s, tally w]
+//!   2  sub(amount: u64)   [admin s, tally w]
+
+use sol::*;
+
+/// The most a tally holds (spec: INV-1).
+const CAP: u64 = 1_000_000_000_000;
+
+#[repr(C)]
+struct Tally {
+    admin: Pubkey,
+    value: u64,
+}
+
+/// The program's errors: codes from 6000, in the IDL and the log.
+#[error]
+enum TallyError {
+    /// Only the tally's admin may change it (spec: R-2).
+    NotTheAdmin,
+    /// The value would pass CAP (spec: INV-1).
+    OverCap,
+    /// More than the tally holds (spec: INV-2).
+    NotEnough,
+    /// An amount must be more than zero (spec: R-3).
+    ZeroAmount,
+}
+
+#[accounts]
+struct Open {
+    #[signer]
+    #[writable]
+    admin: Account,
+    // One tally per admin, at an address with the admin in its seeds, so
+    // no one can take it first (spec: R-1, ATK-3).
+    #[seeds("tally", admin)]
+    #[writable]
+    #[init(payer = admin)]
+    tally: Account<Tally>,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Opens the signer's tally, at 0 (spec: R-1).
+#[instruction(0)]
+fn open(a: &mut Open) -> u64 {
+    memcpy(a.tally.admin.as_ptr(), a.admin.key.as_ptr(), 32);
+    a.tally.value = 0;
+    0
+}
+
+#[accounts]
+struct Change {
+    #[signer]
+    admin: Account,
+    // A Tally this program owns, whose admin is `admin` (spec: R-2).
+    #[writable]
+    #[has_one(admin, TallyError::NotTheAdmin)]
+    tally: Account<Tally>,
+}
+
+/// Adds `amount`, up to CAP (spec: R-3, INV-1).
+#[instruction(1)]
+fn add(a: &mut Change, amount: u64) -> u64 {
+    if amount == 0 {
+        return TallyError::ZeroAmount;
+    }
+    if amount > CAP - a.tally.value {
+        return TallyError::OverCap;
+    }
+    a.tally.value += amount;
+    0
+}
+
+/// Takes `amount` off, never below 0 (spec: R-3, INV-2).
+#[instruction(2)]
+fn sub(a: &mut Change, amount: u64) -> u64 {
+    if amount == 0 {
+        return TallyError::ZeroAmount;
+    }
+    if amount > a.tally.value {
+        return TallyError::NotEnough;
+    }
+    a.tally.value -= amount;
+    0
+}

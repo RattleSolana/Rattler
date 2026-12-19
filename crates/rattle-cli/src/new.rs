@@ -25,6 +25,25 @@ const COMMON: &[(&str, &str)] = &[
 /// Each template's own files.
 pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
     (
+        "blank",
+        "a program to build from requirements: spec.md, a reference model (model/), differential and attack tests, REVIEW.md (docs/building-from-requirements.md)",
+        &[
+            ("spec.md", include_str!("../../../templates/blank/spec.md")),
+            ("REVIEW.md", include_str!("../../../templates/blank/REVIEW.md")),
+            ("src/lib.rt", include_str!("../../../templates/blank/src/lib.rt")),
+            ("model/Cargo.toml", include_str!("../../../templates/blank/model/Cargo.toml")),
+            ("model/src/lib.rs", include_str!("../../../templates/blank/model/src/lib.rs")),
+            ("tests/Cargo.toml", include_str!("../../../templates/blank/tests/Cargo.toml")),
+            ("tests/Cargo.lock", include_str!("../../../templates/blank/tests/Cargo.lock")),
+            ("tests/tests/common/mod.rs", include_str!("../../../templates/blank/tests/tests/common/mod.rs")),
+            ("tests/tests/program.rs", include_str!("../../../templates/blank/tests/tests/program.rs")),
+            ("tests/tests/differential.rs", include_str!("../../../templates/blank/tests/tests/differential.rs")),
+            ("tests/tests/attacks.rs", include_str!("../../../templates/blank/tests/tests/attacks.rs")),
+            ("tests/ts/program.test.ts", include_str!("../../../templates/blank/tests/ts/program.test.ts")),
+            ("bench.json", include_str!("../../../templates/blank/bench.json")),
+        ],
+    ),
+    (
         "counter",
         "a counter only its authority can add to: declared accounts and instructions, and an IDL the compiler writes",
         &[
@@ -119,7 +138,7 @@ pub fn create(dir: &Path, name: &str, template: &str) -> Result<(), String> {
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let o = Opts::parse(args, &["template"], &[])?;
-    let name = o.positional.first().ok_or("`rattle new` needs a name: `rattle new my-program [--template counter|token|amm|escrow|vault|staking|multisig]`")?;
+    let name = o.positional.first().ok_or("`rattle new` needs a name: `rattle new my-program [--template counter|blank|token|amm|escrow|vault|staking|multisig]`")?;
     let template = o.get("template").unwrap_or("counter");
     create(Path::new(name), name, template)?;
     let about = TEMPLATES.iter().find(|t| t.0 == template).map(|t| t.1).unwrap_or("");

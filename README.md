@@ -47,7 +47,7 @@ rattle client                         # target/client/my-amm.ts
 
 | | |
 |---|---|
-| `rattle new <name> [--template counter\|token\|amm\|escrow\|vault\|staking\|multisig]` | a project: Rattle.toml, src/lib.rt, tests, README; every template declares its accounts and instructions, so the compiler writes the IDL |
+| `rattle new <name> [--template counter\|blank\|token\|amm\|escrow\|vault\|staking\|multisig]` | a project: Rattle.toml, src/lib.rt, tests, README; every template declares its accounts and instructions, so the compiler writes the IDL |
 | `rattle build` | compiles to `target/deploy/<name>.so`; makes the program's keypair on first build; checks and copies the IDL |
 | `rattle test` | builds, then runs the project's tests (litesvm) against the build |
 | `rattle deploy --cluster devnet --keypair payer.json` | deploys with the upgradeable loader, or upgrades if the program exists; mainnet only with `--i-know-this-is-mainnet` |

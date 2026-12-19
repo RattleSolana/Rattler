@@ -24,7 +24,7 @@ USAGE:
     rattle <COMMAND> [OPTIONS]
 
 COMMANDS:
-    new <name> [--template counter|token|amm|escrow|vault|staking|multisig]
+    new <name> [--template counter|blank|token|amm|escrow|vault|staking|multisig]
                     Create a project: Rattle.toml, src/lib.rt, tests, an IDL
     build           Compile the project to target/deploy/<name>.so (and copy
                     its IDL to target/idl/<name>.json)

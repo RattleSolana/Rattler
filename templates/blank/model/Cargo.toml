@@ -1,0 +1,10 @@
+# The reference model: spec.md in plain Rust, without Solana. The tests
+# (tests/tests/differential.rs) run the same instructions through it and
+# through the program, and require the same results.
+[package]
+name = "model"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
