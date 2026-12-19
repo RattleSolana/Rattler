@@ -10,10 +10,10 @@
 //!
 //! The accounts and instructions are declared: the compiler checks
 //! signers, writability, the program accounts' addresses, the escrow's
-//! owner and size, the mints, and the token accounts' owners, writes the
-//! dispatch, and lists everything in the IDL (`rattle idl`). The program
-//! checks the rest: the escrow's address (its seeds include the id, an
-//! argument, which declared seeds can't name yet), the maker, the vault,
+//! address (its seeds include the id, an argument), owner and type, the
+//! mints, and the token accounts' owners, writes the dispatch, and lists
+//! everything in the IDL (`rattle idl`). The program checks the rest: the
+//! maker, the vault,
 //! and that the maker is paid in mint B.
 
 use sol::*;
@@ -40,8 +40,6 @@ struct Escrow {
 /// The escrow's errors: codes from 6000, names in the IDL and the log.
 #[error]
 enum EscrowError {
-    /// The escrow isn't at its program address, ("escrow", maker, id).
-    NotTheEscrow,
     /// The offer and the price must both be more than zero.
     ZeroAmount,
     /// The account passed as the maker isn't the escrow's maker.
@@ -52,14 +50,14 @@ enum EscrowError {
     NotMintB,
 }
 
-/// Sets the escrow's seeds, ("escrow", maker, id), with the id's 8 bytes at
-/// USER_HEAP. `pda::is` or `pda::is_with_bump` then adds the bump: 4 seeds
-/// to sign with.
-fn escrow_seeds(maker: u64, id: u64) {
+/// Sets the escrow's seeds, ("escrow", maker, id as 8 bytes, little-endian),
+/// with the id at USER_HEAP, and `bump`: 4 seeds to sign with.
+fn escrow_signs(maker: u64, id: u64, bump: u8) {
     store_u64(USER_HEAP, id);
     pda::seed(0, "escrow".as_ptr(), 6);
     pda::seed(1, maker, 32);
     pda::seed(2, USER_HEAP, 8);
+    pda::with_bump(3, bump);
 }
 
 #[accounts]
@@ -67,6 +65,8 @@ struct Make {
     #[signer]
     #[writable]
     maker: Account,
+    // One escrow per maker and id: the id is the instruction's argument.
+    #[seeds("escrow", maker, args.id)]
     #[writable]
     escrow: Account,
     #[mint]
@@ -103,13 +103,10 @@ fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
     if offer == 0 || want == 0 {
         return EscrowError::ZeroAmount;
     }
-    escrow_seeds(key(maker), id);
-    if !pda::is(escrow, 3, a.program_id) {
-        return EscrowError::NotTheEscrow;
-    }
-    let bump = load_u8(pda::BUMP);
+    let bump = a.escrow_bump as u8;
+    escrow_signs(key(maker), id, bump);
     // Fails if the escrow exists: a maker's ids are used once at a time.
-    let status = system_create_account(maker, escrow, system, rent_exempt(Escrow::SIZE), Escrow::SIZE, a.program_id, 4);
+    let status = system_create_account(maker, escrow, system, rent_exempt(8 + Escrow::SIZE), 8 + Escrow::SIZE, a.program_id, 4);
     if status != 0 {
         return status;
     }
@@ -122,7 +119,9 @@ fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
     if status != 0 {
         return status;
     }
-    let e = Escrow::at(data(escrow));
+    // The 8-byte discriminator that makes it an Account<Escrow>, then the Escrow.
+    set_discriminator(escrow, "account:Escrow");
+    let e = Escrow::at(typed_data(escrow));
     memcpy(e.maker.as_ptr(), key(maker), 32);
     memcpy(e.mint_a.as_ptr(), key(mint_a), 32);
     memcpy(e.mint_b.as_ptr(), key(mint_b), 32);
@@ -135,11 +134,10 @@ fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
 
 /// Empties the vault into `to`, closes it and the escrow, and returns their
 /// rent to the maker. The escrow signs, with its seeds.
-fn settle(e: &mut Escrow, escrow: &mut Account, maker: &mut Account, vault: &mut Account, to: &mut Account, token: &mut Account, program: u64) -> u64 {
-    escrow_seeds(e.maker.as_ptr(), e.id);
-    if !pda::is_with_bump(escrow, 3, e.bump, program) {
-        return EscrowError::NotTheEscrow;
-    }
+fn settle(e: &mut Escrow, escrow: &mut Account, maker: &mut Account, vault: &mut Account, to: &mut Account, token: &mut Account) -> u64 {
+    // The escrow is an Account<Escrow> the compiler checked (this program's,
+    // of this type), so its stored seeds are the ones it was made at.
+    escrow_signs(e.maker.as_ptr(), e.id, e.bump);
     let amount = token_account(vault).amount;
     let status = token_transfer(vault, to, escrow, token, amount, 4);
     if status != 0 {
@@ -209,7 +207,7 @@ fn take(a: &Take) -> u64 {
     if status != 0 {
         return status;
     }
-    settle(e, escrow, maker, vault, taker_a, token, a.program_id)
+    settle(e, escrow, maker, vault, taker_a, token)
 }
 
 #[accounts]
@@ -243,5 +241,5 @@ fn cancel(a: &Cancel) -> u64 {
     if !key_eq(e.vault.as_ptr(), key(vault)) {
         return EscrowError::NotTheVault;
     }
-    settle(e, escrow, maker, vault, maker_a, token, a.program_id)
+    settle(e, escrow, maker, vault, maker_a, token)
 }

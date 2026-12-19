@@ -121,7 +121,7 @@ fn creates_a_mint_the_program_controls() {
     assert_eq!(&m.data[4..36], t.authority.as_ref(), "the program's address is the mint authority");
     assert_eq!(&m.data[46..50], &[0, 0, 0, 0], "no freeze authority");
     let c = t.svm.get_account(&t.config).unwrap();
-    assert_eq!((c.owner, &c.data[..32]), (t.id, t.admin.pubkey().as_ref()));
+    assert_eq!((c.owner, &c.data[8..40]), (t.id, t.admin.pubkey().as_ref()));
     // Only once.
     assert!(t.create().is_err());
 }
@@ -173,4 +173,61 @@ fn refuses_a_fake_config() {
     let err = t.mint_to(&mallory, &m, 1).unwrap_err();
     // The compiler's owner check refuses it.
     assert!(err.contains("Custom(2004)") && err.contains("config"), "{err}");
+}
+
+/// A Token-2022 mint with an extension: the 82-byte mint, padding to 165
+/// bytes, the account type byte (1, a mint), then extension data. Long
+/// enough to pass for a token account, if a check only looked at sizes.
+fn token_2022_mint_with_extensions(authority: &Address) -> Vec<u8> {
+    let mut d = vec![0u8; 82];
+    d[0] = 1;
+    d[4..36].copy_from_slice(authority.as_ref());
+    d[44] = 6;
+    d[45] = 1;
+    d.resize(165, 0);
+    d.push(1); // the account type: a mint
+    d.extend_from_slice(&[0u8; 12]); // an extension's type, length and data
+    d
+}
+
+fn token_2022() -> Address {
+    Address::from_str("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb").unwrap()
+}
+
+#[test]
+fn attack_a_config_of_another_type() {
+    let mut t = T::new();
+    t.create().unwrap();
+    // The config's address and owner, naming Mallory as admin, but not a
+    // Config: its discriminator is another type's.
+    let mallory = Keypair::new();
+    t.svm.airdrop(&mallory.pubkey(), 1_000_000_000).unwrap();
+    let mut c = t.svm.get_account(&t.config).unwrap();
+    c.data[..8].copy_from_slice(&[9; 8]);
+    c.data[8..40].copy_from_slice(mallory.pubkey().as_ref());
+    t.svm.set_account(t.config, c).unwrap();
+    let m = t.open(&mallory.pubkey());
+    let err = t.mint_to(&mallory, &m, 1).unwrap_err();
+    assert!(err.contains("Custom(2007)"), "{err}");
+}
+
+#[test]
+fn attack_a_token_2022_mint_as_a_token_account() {
+    let mut t = T::new();
+    t.create().unwrap();
+    let alice = Keypair::new();
+    t.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
+    let a = t.open(&alice.pubkey());
+    let admin = t.admin.insecure_clone();
+    t.mint_to(&admin, &a, 100).unwrap();
+    // A Token-2022 mint with extensions, 183 bytes: passed as the
+    // destination token account.
+    let fake = Address::new_unique();
+    t.svm.set_account(fake, solana_account::Account { lamports: 1_000_000_000, data: token_2022_mint_with_extensions(&alice.pubkey()), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
+    let mut data = vec![3];
+    data.extend_from_slice(&1u64.to_le_bytes());
+    let accounts = vec![AccountMeta::new(a, false), AccountMeta::new(fake, false), AccountMeta::new_readonly(alice.pubkey(), true), AccountMeta::new_readonly(token(), false)];
+    let err = t.send(data, accounts, &[&alice]).unwrap_err();
+    assert!(err.contains("Custom(2011)") && err.contains("destination"), "{err}");
+    assert_eq!(t.balance(&a), 100);
 }

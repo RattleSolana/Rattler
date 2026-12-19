@@ -196,9 +196,9 @@ fn creates_a_pool_with_vaults_its_authority_owns() {
     let mut t = T::new();
     t.create().unwrap();
     let p = t.svm.get_account(&t.pool).unwrap();
-    assert_eq!((p.owner, p.data.len()), (t.id, 160));
-    assert_eq!(&p.data[..32], t.admin.pubkey().as_ref());
-    assert_eq!(&p.data[96..128], t.vault_a.as_ref());
+    assert_eq!((p.owner, p.data.len()), (t.id, 168));
+    assert_eq!(&p.data[8..40], t.admin.pubkey().as_ref());
+    assert_eq!(&p.data[104..136], t.vault_a.as_ref());
     for v in [t.vault_a, t.vault_b] {
         let d = t.svm.get_account(&v).unwrap().data;
         assert_eq!(&d[32..64], t.authority.as_ref(), "the vault belongs to the pool's authority");
@@ -275,4 +275,31 @@ fn refuses_a_swap_on_an_empty_pool() {
     let (user, ua, ub) = t.user();
     let err = t.swap(&user, ua, ub, 1_000, 0, true, (t.vault_a, t.vault_b)).unwrap_err();
     assert!(err.contains("error: NoLiquidity"), "{err}");
+}
+
+#[test]
+fn attack_a_token_account_as_a_mint() {
+    let mut t = T::new();
+    // The admin's token account of A, 165 bytes, owned by SPL Token: passed
+    // as mint B. Its fields would read as a forged mint.
+    let fake_mint = t.admin_a;
+    t.mint_b = fake_mint;
+    t.pool = Address::find_program_address(&[b"pool", t.mint_a.as_ref(), fake_mint.as_ref()], &t.id).0;
+    t.authority = Address::find_program_address(&[b"authority", t.pool.as_ref()], &t.id).0;
+    let err = t.create().unwrap_err();
+    assert!(err.contains("Custom(2011)") && err.contains("mint_b"), "{err}");
+}
+
+#[test]
+fn attack_a_pool_of_another_type() {
+    let mut t = T::new();
+    t.create().unwrap();
+    t.deposit(100_000, 200_000).unwrap();
+    // The real pool, its discriminator changed: no longer a Pool.
+    let mut p = t.svm.get_account(&t.pool).unwrap();
+    p.data[..8].copy_from_slice(&[9; 8]);
+    t.svm.set_account(t.pool, p).unwrap();
+    let (user, ua, ub) = t.user();
+    let err = t.swap(&user, ua, ub, 1_000, 0, true, (t.vault_a, t.vault_b)).unwrap_err();
+    assert!(err.contains("Custom(2007)"), "{err}");
 }

@@ -77,11 +77,13 @@ fn create(a: &Create, decimals: u8) -> u64 {
     // The config; creating it fails if it exists, so this runs once.
     pda::seed(0, "config".as_ptr(), 6);
     pda::with_bump(1, a.config_bump as u8);
-    let status = system_create_account(admin, config, system, rent_exempt(Config::SIZE), Config::SIZE, a.program_id, 2);
+    let status = system_create_account(admin, config, system, rent_exempt(8 + Config::SIZE), 8 + Config::SIZE, a.program_id, 2);
     if status != 0 {
         return status;
     }
-    let c = Config::at(data(config));
+    // The 8-byte discriminator that makes it an Account<Config>, then the Config.
+    set_discriminator(config, "account:Config");
+    let c = Config::at(typed_data(config));
     memcpy(c.admin.as_ptr(), key(admin), 32);
     0
 }

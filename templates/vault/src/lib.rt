@@ -62,11 +62,13 @@ fn open(a: &Open, unlock_at: u64) -> u64 {
     pda::seed(1, key(owner), 32);
     pda::with_bump(2, a.vault_bump as u8);
     // Fails if the vault exists: one per owner.
-    let status = system_create_account(owner, vault, system, rent_exempt(Vault::SIZE), Vault::SIZE, a.program_id, 3);
+    let status = system_create_account(owner, vault, system, rent_exempt(8 + Vault::SIZE), 8 + Vault::SIZE, a.program_id, 3);
     if status != 0 {
         return status;
     }
-    let v = Vault::at(data(vault));
+    // The 8-byte discriminator that makes it an Account<Vault>, then the Vault.
+    set_discriminator(vault, "account:Vault");
+    let v = Vault::at(typed_data(vault));
     memcpy(v.owner.as_ptr(), key(owner), 32);
     v.unlock_at = unlock_at;
     v.bump = a.vault_bump as u8;
@@ -116,7 +118,7 @@ fn withdraw(a: &Withdraw, lamports: u64) -> u64 {
     if sysvar::unix_timestamp(adopt(a.clock as u64)) < a.vault.unlock_at {
         return VaultError::StillLocked;
     }
-    let keep = rent_exempt(Vault::SIZE);
+    let keep = rent_exempt(8 + Vault::SIZE);
     if vault.lamports < keep || vault.lamports - keep < lamports {
         return VaultError::WouldEmptyVault;
     }

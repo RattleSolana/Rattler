@@ -19,7 +19,7 @@
 use sol::*;
 
 mod rattle;
-use rattle::accounts::{adopt, data, key, key_eq, rent_exempt};
+use rattle::accounts::{adopt, key, key_eq, rent_exempt, set_discriminator, typed_data};
 use rattle::cpi::system_create_account;
 
 /// The counter account's data.
@@ -55,12 +55,15 @@ fn initialize(a: &Initialize) -> u64 {
     let counter = adopt(a.counter as u64);
     let payer = adopt(a.payer as u64);
     let system = adopt(a.system_program as u64);
-    let space = Counter::SIZE;
+    // An Account<Counter> is its type's 8-byte discriminator, then the
+    // Counter.
+    let space = 8 + Counter::SIZE;
     let status = system_create_account(payer, counter, system, rent_exempt(space), space, a.program_id, 0);
     if status != 0 {
         return status;
     }
-    let c = Counter::at(data(counter));
+    set_discriminator(counter, "account:Counter");
+    let c = Counter::at(typed_data(counter));
     memcpy(c.authority.as_ptr(), key(payer), 32);
     c.count = 0;
     log("counter created");

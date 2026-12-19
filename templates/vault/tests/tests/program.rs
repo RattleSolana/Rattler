@@ -147,8 +147,8 @@ fn attack_a_fake_vault() {
     let thief = Keypair::new();
     t.svm.airdrop(&thief.pubkey(), 1_000_000_000).unwrap();
     let fake = Address::new_unique();
-    let mut data = vec![0u8; 48];
-    data[..32].copy_from_slice(thief.pubkey().as_ref());
+    let mut data = vec![0u8; 56];
+    data[8..40].copy_from_slice(thief.pubkey().as_ref());
     t.svm.set_account(fake, Account { lamports: 5_000_000_000, data, owner: system(), executable: false, rent_epoch: 0 }).unwrap();
     let err = t.withdraw(&thief, fake, 1, clock()).unwrap_err();
     assert!(err.contains("Custom(2004)"), "{err}");
@@ -164,7 +164,7 @@ fn attack_empty_the_vault_below_rent() {
     assert!(err.contains("error: WouldEmptyVault"), "{err}");
     // Everything above what the vault was opened with is fine: the
     // rent-exempt minimum.
-    let keep = t.svm.minimum_balance_for_rent_exemption(48);
+    let keep = t.svm.minimum_balance_for_rent_exemption(56);
     t.withdraw(&o, t.vault, all - keep, clock()).unwrap();
     assert_eq!(t.lamports(&t.vault), keep);
 }
@@ -193,4 +193,17 @@ fn attack_withdraw_without_signing() {
     let accounts = vec![AccountMeta::new(t.owner.pubkey(), false), AccountMeta::new(t.vault, false), AccountMeta::new_readonly(clock(), false)];
     let err = t.send(ix_data(2, 1), accounts, &[&thief]).unwrap_err();
     assert!(err.contains("Custom(2002)"), "{err}");
+}
+
+#[test]
+fn attack_an_account_of_another_type() {
+    let mut t = setup();
+    t.set_time(UNLOCK);
+    // The real vault, its discriminator changed: no longer a Vault.
+    let mut v = t.svm.get_account(&t.vault).unwrap();
+    v.data[..8].copy_from_slice(&[9; 8]);
+    t.svm.set_account(t.vault, v).unwrap();
+    let o = t.owner.insecure_clone();
+    let err = t.withdraw(&o, t.vault, 1, clock()).unwrap_err();
+    assert!(err.contains("Custom(2007)"), "{err}");
 }

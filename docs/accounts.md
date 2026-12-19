@@ -87,7 +87,19 @@ duplicates, checks each attribute, and decodes the arguments:
 | `#[seeds("vault", user)]` | it is this program's address for these seeds (strings, or other accounts' keys); its bump is `a.vault_bump` |
 | `#[mint]` | it is an SPL token mint |
 | `#[token(mint = m, authority = u)]` | it is a token account, of mint `m`, owned by `u` (each optional) |
-| `#[discriminator(N)]` | its data starts with `N` |
+| `#[discriminator(N)]` | its data starts with `N` instead of its type's discriminator |
+| `#[init]` | an `Account<T>` being made a `T`: its first 8 bytes are still 0, and loading writes the discriminator |
+
+Every `Account<T>` starts with its type's discriminator, the first 8 bytes
+of SHA-256(`"account:T"`), and the `T` follows at byte 8: so an account of
+another type can't be passed as a `T`, whatever its size. A handler that
+creates the account itself writes it:
+
+```rust
+system_create_account(payer, counter, system, rent_exempt(8 + Counter::SIZE), 8 + Counter::SIZE, a.program_id, 0);
+set_discriminator(counter, "account:Counter");
+let c = Counter::at(typed_data(counter));   // the Counter, after the 8 bytes
+```
 
 A failed check returns its own code (2000 and up) and logs which account
 failed and why. `rattle build` then writes the IDL from the declarations,

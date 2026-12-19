@@ -60,7 +60,7 @@ impl T {
 
     fn count(&self, counter: &Address) -> u64 {
         let d = self.svm.get_account(counter).unwrap().data;
-        u64::from_le_bytes(d[32..40].try_into().unwrap())
+        u64::from_le_bytes(d[40..48].try_into().unwrap())
     }
 }
 
@@ -70,8 +70,9 @@ fn counts() {
     let counter = Keypair::new();
     t.initialize(&counter).unwrap();
     let a = t.svm.get_account(&counter.pubkey()).unwrap();
-    assert_eq!((a.owner, a.data.len()), (t.id, 40));
-    assert_eq!(&a.data[..32], t.payer.pubkey().as_ref(), "the payer is the authority");
+    // The type's 8-byte discriminator, then the Counter.
+    assert_eq!((a.owner, a.data.len()), (t.id, 48));
+    assert_eq!(&a.data[8..40], t.payer.pubkey().as_ref(), "the payer is the authority");
     let payer = t.payer.insecure_clone();
     t.increment(&counter.pubkey(), &payer, 5).unwrap();
     t.increment(&counter.pubkey(), &payer, 7).unwrap();
@@ -138,4 +139,20 @@ fn refuses_bad_instruction_data() {
     let accounts = vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(payer.pubkey(), true)];
     assert!(t.send(vec![1, 2, 3], accounts.clone(), &[&payer]).unwrap_err().contains("Custom(101)"));
     assert!(t.send(vec![9], accounts, &[&payer]).unwrap_err().contains("Custom(100)"));
+}
+
+#[test]
+fn attack_an_account_of_another_type() {
+    let mut t = setup();
+    // An account this program owns, of a Counter's size, naming a stranger
+    // as authority: but not a Counter (another type's discriminator, here
+    // none). Every Account<T> checks its type's discriminator.
+    let stranger = Keypair::new();
+    t.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    let fake = Address::new_unique();
+    let mut data = vec![0u8; 48];
+    data[8..40].copy_from_slice(stranger.pubkey().as_ref());
+    t.svm.set_account(fake, solana_account::Account { lamports: 1_000_000_000, data, owner: t.id, executable: false, rent_epoch: 0 }).unwrap();
+    let err = t.increment(&fake, &stranger, 1).unwrap_err();
+    assert!(err.contains("Custom(2007)"), "{err}");
 }

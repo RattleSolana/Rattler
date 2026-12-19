@@ -27,13 +27,16 @@ the bump, then pass their count:
 pda::seed(0, "vault".as_ptr(), 5);
 pda::seed(1, key(owner), 32);
 pda::with_bump(2, a.vault_bump as u8);
-system_create_account(owner, vault, system, rent_exempt(Vault::SIZE), Vault::SIZE, a.program_id, 3);
+system_create_account(owner, vault, system, rent_exempt(8 + Vault::SIZE), 8 + Vault::SIZE, a.program_id, 3);
+set_discriminator(vault, "account:Vault");   // now an Account<Vault>
 ```
 
+A seed can also be one of the instruction's arguments, `args.id`: its
+bytes in the instruction data, little-endian (the escrow template's
+`#[seeds("escrow", maker, args.id)]`).
+
 The IDL lists the seeds, and the generated client derives the address
-(`findVaultAddress`), filling it in when you leave it out. Seeds from
-instruction arguments can't be declared yet: check those by hand, as the
-escrow template does.
+(`findVaultAddress`), filling it in when you leave it out.
 
 ## By hand
 

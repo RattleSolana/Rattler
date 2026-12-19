@@ -99,7 +99,7 @@ fn create(a: &Create) -> u64 {
     pda::seed(1, key(mint_a), 32);
     pda::seed(2, key(mint_b), 32);
     pda::with_bump(3, a.pool_bump as u8);
-    let status = system_create_account(admin, pool, system, rent_exempt(Pool::SIZE), Pool::SIZE, program, 4);
+    let status = system_create_account(admin, pool, system, rent_exempt(8 + Pool::SIZE), 8 + Pool::SIZE, program, 4);
     if status != 0 {
         return status;
     }
@@ -112,7 +112,9 @@ fn create(a: &Create) -> u64 {
     if status != 0 {
         return status;
     }
-    let p = Pool::at(data(pool));
+    // The 8-byte discriminator that makes it an Account<Pool>, then the Pool.
+    set_discriminator(pool, "account:Pool");
+    let p = Pool::at(typed_data(pool));
     memcpy(p.admin.as_ptr(), key(admin), 32);
     memcpy(p.mint_a.as_ptr(), key(mint_a), 32);
     memcpy(p.mint_b.as_ptr(), key(mint_b), 32);

@@ -288,7 +288,8 @@ fn attack_make_off_the_escrows_address() {
     let mut t = T::new();
     let elsewhere = Address::new_unique();
     let err = t.make(elsewhere, ata(&elsewhere, &t.mint_a)).unwrap_err();
-    assert!(err.contains("error: NotTheEscrow"), "{err}");
+    // The compiler's #[seeds("escrow", maker, args.id)] check.
+    assert!(err.contains("Custom(2008)"), "{err}");
     // The right escrow with a vault that isn't its associated account: the
     // associated token program refuses.
     let wrong_vault = ata(&t.maker.pubkey(), &t.mint_a);
@@ -303,12 +304,66 @@ fn attack_a_fake_escrow() {
     // own.
     let real = t.svm.get_account(&t.escrow).unwrap();
     let mut data = real.data.clone();
-    data[136..144].copy_from_slice(&1u64.to_le_bytes());
+    data[144..152].copy_from_slice(&1u64.to_le_bytes());
     let fake = Address::new_unique();
     t.svm.set_account(fake, Account { lamports: real.lamports, data, owner: system(), executable: false, rent_epoch: 0 }).unwrap();
     let mut a = t.take_accounts();
     a[1] = AccountMeta::new(fake, false);
     let err = t.take(a).unwrap_err();
     assert!(err.contains("Custom(2004)"), "{err}");
+    assert!(t.untouched());
+}
+
+/// A Token-2022 mint with an extension: the 82-byte mint, padding to 165
+/// bytes, the account type byte (1, a mint), then extension data. Long
+/// enough to pass for a token account, if a check only looked at sizes.
+fn token_2022_mint_with_extensions(authority: &Address) -> Vec<u8> {
+    let mut d = vec![0u8; 82];
+    d[0] = 1;
+    d[4..36].copy_from_slice(authority.as_ref());
+    d[44] = 6;
+    d[45] = 1;
+    d.resize(165, 0);
+    d.push(1); // the account type: a mint
+    d.extend_from_slice(&[0u8; 12]); // an extension's type, length and data
+    d
+}
+
+fn token_2022() -> Address {
+    Address::from_str("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb").unwrap()
+}
+
+#[test]
+fn attack_a_token_account_as_a_mint() {
+    let mut t = T::new();
+    // The maker's B account (165 bytes, SPL Token's) passed as mint B.
+    t.mint_b = t.maker_b;
+    let err = t.make(t.escrow, t.vault).unwrap_err();
+    assert!(err.contains("Custom(2011)") && err.contains("mint_b"), "{err}");
+    assert_eq!(t.amount(&t.maker_a), OFFER);
+}
+
+#[test]
+fn attack_a_token_2022_mint_as_a_token_account() {
+    let mut t = T::new();
+    // A Token-2022 mint with extensions, naming the maker, passed as the
+    // maker's A account.
+    let fake = Address::new_unique();
+    t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_mint_with_extensions(&t.maker.pubkey()), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
+    t.maker_a = fake;
+    let err = t.make(t.escrow, t.vault).unwrap_err();
+    assert!(err.contains("Custom(2011)") && err.contains("maker_a"), "{err}");
+}
+
+#[test]
+fn attack_an_escrow_of_another_type() {
+    let mut t = made();
+    // The real escrow, its discriminator changed: no longer an Escrow.
+    let mut e = t.svm.get_account(&t.escrow).unwrap();
+    e.data[..8].copy_from_slice(&[9; 8]);
+    t.svm.set_account(t.escrow, e).unwrap();
+    let a = t.take_accounts();
+    let err = t.take(a).unwrap_err();
+    assert!(err.contains("Custom(2007)"), "{err}");
     assert!(t.untouched());
 }
