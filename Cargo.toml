@@ -5,7 +5,8 @@ exclude = ["std/tests"]
 resolver = "2"
 
 [workspace.dependencies]
-# The compiler, pinned to a commit of RattleSolana/Rattle-Svm. To move to a
-# newer compiler: change `rev`, run `cargo update -p rattle-svm`, then the
-# full test suite (see CONTRIBUTING in README.md).
-rattle-svm = { git = "https://github.com/RattleSolana/Rattle-Svm", rev = "da7cd5e55b7df3d77e53b5337ac7e12ae05cd365" }
+# The compiler, pinned to the commit of RattleSolana/Rattle-Svm tagged
+# v0.3.0. To move to a newer compiler: change `rev`, run
+# `cargo update -p rattle-svm`, then the full test suite (see CONTRIBUTING
+# in README.md).
+rattle-svm = { git = "https://github.com/RattleSolana/Rattle-Svm", rev = "c19be2022495b8b2002fab32c4e3bf03b11c07f0" }
