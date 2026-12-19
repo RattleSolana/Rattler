@@ -1,9 +1,11 @@
 # Clients and the IDL
 
-A project's `idl.json` describes its interface: instructions, their
-accounts and arguments, its account types and its error codes.
-`rattle build` checks it and copies it to `target/idl/<name>.json`;
-`rattle client` turns it into a TypeScript client.
+A program's IDL describes its interface: instructions, their accounts and
+arguments, its account types and its errors. The compiler writes it from
+the program's declarations, to `target/idl/<name>.json` (`rattle idl`
+prints it); a program that parses its input by hand keeps an `idl.json`,
+which `rattle build` checks and copies there. `rattle client` turns it into
+a TypeScript client.
 
 ```console
 rattle client                      # target/client/<name>.ts

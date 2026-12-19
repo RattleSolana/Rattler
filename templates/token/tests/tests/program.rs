@@ -53,7 +53,7 @@ impl T {
         self.svm.expire_blockhash();
         let ix = Instruction { program_id: self.id, accounts, data };
         let tx = Transaction::new(signers, Message::new(&[ix], Some(&signers[0].pubkey())), self.svm.latest_blockhash());
-        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err))
+        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
     }
 
     fn create(&mut self) -> Result<(), String> {
@@ -153,7 +153,7 @@ fn only_the_admin_mints() {
     t.svm.airdrop(&mallory.pubkey(), 1_000_000_000).unwrap();
     let m = t.open(&mallory.pubkey());
     let err = t.mint_to(&mallory, &m, 1_000_000).unwrap_err();
-    assert!(err.contains("Custom(5)"), "{err}");
+    assert!(err.contains("error: NotTheAdmin"), "{err}");
     assert_eq!(t.balance(&m), 0);
 }
 
@@ -171,5 +171,6 @@ fn refuses_a_fake_config() {
     let m = t.open(&mallory.pubkey());
     t.config = fake;
     let err = t.mint_to(&mallory, &m, 1).unwrap_err();
-    assert!(err.contains("Custom(6)"), "{err}");
+    // The compiler's owner check refuses it.
+    assert!(err.contains("Custom(2004)") && err.contains("config"), "{err}");
 }

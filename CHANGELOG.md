@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+* The `token` and `amm` templates now declare their accounts and
+  instructions and name their errors in `#[error]` enums, like the others:
+  the compiler writes their IDLs, so they no longer keep an `idl.json`, and
+  failures log the error's name. Their program addresses and token
+  accounts are still checked by hand, until the compiler can declare them.
+  Their errors' codes are now 6000 onward. Until the compiler's IDL has a
+  pubkey type and error messages, their clients read keys as 32 bytes and
+  errors by name only.
+
 * Templates: `escrow` (a token swap between two people, through a vault
   owned by the escrow's program address) and `vault` (SOL that unlocks at a
   time, read from the clock sysvar), both on declared accounts and

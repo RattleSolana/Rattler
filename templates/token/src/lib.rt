@@ -2,23 +2,15 @@
 //! {{name}}: an SPL token whose mint authority is this program, so tokens
 //! are minted only through it, and only by its admin.
 //!
-//! The first byte of the instruction data picks the instruction:
+//! The config lives at the program address ("config") and records the
+//! admin; the mint at ("mint"), whose authority is ("authority"), a program
+//! address only this program signs for.
 //!
-//!   0  create(decimals: u8)
-//!      [admin w s, config w, mint w, authority, system program, token program]
-//!      Creates the config at the program address ("config"), recording
-//!      the admin; the mint at ("mint"), with `decimals` and the mint
-//!      authority ("authority"), a program address; no freeze authority.
-//!   1  open
-//!      [payer w s, token account w, owner, mint, system program,
-//!       token program, associated token program]
-//!      Creates `owner`'s associated token account for the mint.
-//!   2  mint(amount: u64)
-//!      [admin s, config, mint w, destination w, authority, token program]
-//!      Mints `amount` to a token account; only the admin may.
-//!   3  transfer(amount: u64)
-//!      [source w, destination w, owner s, token program]
-//!      Moves the owner's tokens through the program.
+//! The accounts and instructions are declared: the compiler checks
+//! signers, writability, the program accounts' addresses, the config's
+//! owner and size, writes the dispatch, and lists everything in the IDL
+//! (`rattle idl`). The program checks the rest: program addresses, the
+//! admin, and token accounts.
 
 use sol::*;
 
@@ -35,54 +27,69 @@ struct Config {
     authority_bump: u8,
 }
 
-const BAD_ACCOUNTS: u64 = 1;
-const NOT_SIGNER: u64 = 2;
-const WRONG_ADDRESS: u64 = 3;
-const BAD_DATA: u64 = 4;
-const NOT_ADMIN: u64 = 5;
-const NOT_CONFIG: u64 = 6;
-const UNKNOWN_INSTRUCTION: u64 = 7;
+/// The token's errors: codes from 6000, names in the IDL and the log.
+#[error]
+enum TokenError {
+    /// An account isn't at its program address.
+    NotAtItsAddress,
+    /// Only the admin may mint.
+    NotTheAdmin,
+    /// An account isn't an SPL Token account.
+    NotATokenAccount,
+}
 
-fn create(input: u64) -> u64 {
-    if !begin(input, 6) || ix_len(input) != 2 {
-        return BAD_ACCOUNTS;
-    }
-    let admin = account(input, 0);
-    let config = account(input, 1);
-    let mint_acc = account(input, 2);
-    let authority = account(input, 3);
-    let system = account(input, 4);
-    let token = account(input, 5);
-    let program = program_id(input);
-    if !admin.is_signer {
-        return NOT_SIGNER;
-    }
+#[accounts]
+struct Create {
+    #[signer]
+    #[writable]
+    admin: Account,
+    #[writable]
+    config: Account,
+    #[writable]
+    mint: Account,
+    authority: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Creates the config, recording the admin, and the mint, with `decimals`,
+/// the program's authority, and no freeze authority. Runs once.
+#[instruction(0)]
+fn create(a: &Create, decimals: u8) -> u64 {
+    let admin = adopt(a.admin as u64);
+    let config = adopt(a.config as u64);
+    let mint_acc = adopt(a.mint as u64);
+    let authority = adopt(a.authority as u64);
+    let system = adopt(a.system_program as u64);
+    let token = adopt(a.token_program as u64);
     // The mint authority: a program address only this program signs for.
     pda::seed(0, "authority".as_ptr(), 9);
-    if !pda::is(authority, 1, program) {
-        return WRONG_ADDRESS;
+    if !pda::is(authority, 1, a.program_id) {
+        return TokenError::NotAtItsAddress;
     }
     let authority_bump = load_u8(pda::BUMP);
     // The mint.
     pda::seed(0, "mint".as_ptr(), 4);
-    if !pda::is(mint_acc, 1, program) {
-        return WRONG_ADDRESS;
+    if !pda::is(mint_acc, 1, a.program_id) {
+        return TokenError::NotAtItsAddress;
     }
     let mint_bump = load_u8(pda::BUMP);
     let status = system_create_account(admin, mint_acc, system, rent_exempt(MINT_SIZE), MINT_SIZE, token_program_id(), 2);
     if status != 0 {
         return status;
     }
-    let status = token_initialize_mint(mint_acc, token, load_u8(ix_data(input) + 1), key(authority));
+    let status = token_initialize_mint(mint_acc, token, decimals, key(authority));
     if status != 0 {
         return status;
     }
     // The config; creating it fails if it exists, so this runs once.
     pda::seed(0, "config".as_ptr(), 6);
-    if !pda::is(config, 1, program) {
-        return WRONG_ADDRESS;
+    if !pda::is(config, 1, a.program_id) {
+        return TokenError::NotAtItsAddress;
     }
-    let status = system_create_account(admin, config, system, rent_exempt(Config::SIZE), Config::SIZE, program, 2);
+    let status = system_create_account(admin, config, system, rent_exempt(Config::SIZE), Config::SIZE, a.program_id, 2);
     if status != 0 {
         return status;
     }
@@ -93,81 +100,96 @@ fn create(input: u64) -> u64 {
     0
 }
 
-fn open(input: u64) -> u64 {
-    if !begin(input, 7) {
-        return BAD_ACCOUNTS;
-    }
-    ata_create(account(input, 0), account(input, 1), account(input, 2), account(input, 3), account(input, 4), account(input, 5), account(input, 6))
+#[accounts]
+struct Open {
+    #[signer]
+    #[writable]
+    payer: Account,
+    #[writable]
+    token_account: Account,
+    owner: Account,
+    mint: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+    #[address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")]
+    associated_token_program: Account,
 }
 
-fn mint(input: u64) -> u64 {
-    if !begin(input, 6) {
-        return BAD_ACCOUNTS;
-    }
-    if ix_len(input) != 9 {
-        return BAD_DATA;
-    }
-    let admin = account(input, 0);
-    let config = account(input, 1);
-    let mint_acc = account(input, 2);
-    let authority = account(input, 4);
-    let program = program_id(input);
-    if !admin.is_signer {
-        return NOT_SIGNER;
-    }
-    if !owned_by(config, program) || !has_data(config, Config::SIZE) {
-        return NOT_CONFIG;
-    }
-    let c = Config::at(data(config));
-    if !key_eq(c.admin.as_ptr(), key(admin)) {
-        return NOT_ADMIN;
+/// Creates `owner`'s associated token account for the mint; the associated
+/// token program checks its address.
+#[instruction(1)]
+fn open(a: &Open) -> u64 {
+    let payer = adopt(a.payer as u64);
+    let token_account = adopt(a.token_account as u64);
+    let owner = adopt(a.owner as u64);
+    let mint_acc = adopt(a.mint as u64);
+    let system = adopt(a.system_program as u64);
+    let token = adopt(a.token_program as u64);
+    let ata = adopt(a.associated_token_program as u64);
+    ata_create(payer, token_account, owner, mint_acc, system, token, ata)
+}
+
+#[accounts]
+struct MintTo {
+    #[signer]
+    admin: Account,
+    // Account<Config>: owned by this program, with a Config's worth of data.
+    config: Account<Config>,
+    #[writable]
+    mint: Account,
+    #[writable]
+    destination: Account,
+    authority: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Mints `amount` to a token account; only the admin may.
+#[instruction(2)]
+fn mint(a: &MintTo, amount: u64) -> u64 {
+    let mint_acc = adopt(a.mint as u64);
+    let destination = adopt(a.destination as u64);
+    let authority = adopt(a.authority as u64);
+    let token = adopt(a.token_program as u64);
+    let c = a.config;
+    if !key_eq(c.admin.as_ptr(), a.admin.key.as_ptr()) {
+        return TokenError::NotTheAdmin;
     }
     pda::seed(0, "mint".as_ptr(), 4);
-    if !pda::is_with_bump(mint_acc, 1, c.mint_bump, program) {
-        return WRONG_ADDRESS;
+    if !pda::is_with_bump(mint_acc, 1, c.mint_bump, a.program_id) {
+        return TokenError::NotAtItsAddress;
     }
     // Seeds 0..2 ("authority" and its bump) sign the mint.
     pda::seed(0, "authority".as_ptr(), 9);
-    if !pda::is_with_bump(authority, 1, c.authority_bump, program) {
-        return WRONG_ADDRESS;
+    if !pda::is_with_bump(authority, 1, c.authority_bump, a.program_id) {
+        return TokenError::NotAtItsAddress;
     }
-    token_mint_to(mint_acc, account(input, 3), authority, account(input, 5), load_u64(ix_data(input) + 1), 2)
+    token_mint_to(mint_acc, destination, authority, token, amount, 2)
 }
 
-fn transfer(input: u64) -> u64 {
-    if !begin(input, 4) {
-        return BAD_ACCOUNTS;
-    }
-    if ix_len(input) != 9 {
-        return BAD_DATA;
-    }
-    let source = account(input, 0);
-    let destination = account(input, 1);
+#[accounts]
+struct Transfer {
+    #[writable]
+    source: Account,
+    #[writable]
+    destination: Account,
+    #[signer]
+    owner: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Moves the owner's tokens through the program.
+#[instruction(3)]
+fn transfer(a: &Transfer, amount: u64) -> u64 {
+    let source = adopt(a.source as u64);
+    let destination = adopt(a.destination as u64);
+    let owner = adopt(a.owner as u64);
+    let token = adopt(a.token_program as u64);
     if !is_token_account(source) || !is_token_account(destination) {
-        return BAD_ACCOUNTS;
+        return TokenError::NotATokenAccount;
     }
-    token_transfer(source, destination, account(input, 2), account(input, 3), load_u64(ix_data(input) + 1), 0)
-}
-
-fn entrypoint(input: u64) -> u64 {
-    if !begin(input, count(input)) {
-        return BAD_ACCOUNTS;
-    }
-    if ix_len(input) == 0 {
-        return BAD_DATA;
-    }
-    let tag = load_u8(ix_data(input));
-    if tag == 0 {
-        return create(input);
-    }
-    if tag == 1 {
-        return open(input);
-    }
-    if tag == 2 {
-        return mint(input);
-    }
-    if tag == 3 {
-        return transfer(input);
-    }
-    UNKNOWN_INSTRUCTION
+    token_transfer(source, destination, owner, token, amount, 0)
 }

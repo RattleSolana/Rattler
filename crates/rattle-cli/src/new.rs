@@ -34,7 +34,6 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
         "an SPL token whose mint authority is the program: program addresses, SPL Token, associated accounts",
         &[
             ("src/lib.rt", include_str!("../../../templates/token/src/lib.rt")),
-            ("idl.json", include_str!("../../../templates/token/idl.json")),
             ("tests/tests/program.rs", include_str!("../../../templates/token/tests/tests/program.rs")),
         ],
     ),
@@ -43,7 +42,6 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
         "a constant-product pool of two SPL tokens: vaults, signed transfers, rounding in the pool's favour",
         &[
             ("src/lib.rt", include_str!("../../../templates/amm/src/lib.rt")),
-            ("idl.json", include_str!("../../../templates/amm/idl.json")),
             ("tests/tests/program.rs", include_str!("../../../templates/amm/tests/tests/program.rs")),
         ],
     ),

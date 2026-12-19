@@ -105,9 +105,10 @@ try {
     assert.equal(ix.keys.length, 8);
     assert.equal(amm.POOL_SIZE, 162);
     const pool = amm.decodePool(Buffer.concat([k(1).toBytes(), k(2).toBytes(), k(3).toBytes(), k(4).toBytes(), k(5).toBytes(), Buffer.from([254, 253])]));
-    assert.ok(pool.vaultB.equals(k(5)));
+    // 32 bytes until the compiler's IDL has a pubkey type.
+    assert.deepEqual([...pool.vaultB], [...k(5).toBytes()]);
     assert.deepEqual([pool.bump, pool.authorityBump], [254, 253]);
-    assert.deepEqual(amm.errorFor(10), { name: "Slippage", msg: "the swap would give less than min_out" });
+    assert.equal(amm.errorFor(6005).name, "Slippage");
     assert.equal(amm.errorFor(999), undefined);
   });
 

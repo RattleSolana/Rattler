@@ -99,7 +99,7 @@ impl T {
         self.svm.expire_blockhash();
         let ix = Instruction { program_id: self.id, accounts, data };
         let tx = Transaction::new(&[signer], Message::new(&[ix], Some(&signer.pubkey())), self.svm.latest_blockhash());
-        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err))
+        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
     }
 
     fn create(&mut self) -> Result<(), String> {
@@ -233,7 +233,7 @@ fn refuses_too_little_out() {
     let (user, ua, ub) = t.user();
     let want = expected_out(1_000, 100_000, 200_000);
     let err = t.swap(&user, ua, ub, 1_000, want + 1, true, (t.vault_a, t.vault_b)).unwrap_err();
-    assert!(err.contains("Custom(10)"), "{err}");
+    assert!(err.contains("error: Slippage"), "{err}");
     assert_eq!(amount(&t.svm, &ua), 10_000);
 }
 
@@ -248,10 +248,10 @@ fn refuses_vaults_that_arent_the_pools() {
     let owner = user.pubkey();
     t.token_account(fake, t.mint_a, owner, 1);
     let err = t.swap(&user, ua, ub, 1_000, 0, true, (fake, t.vault_b)).unwrap_err();
-    assert!(err.contains("Custom(7)"), "{err}");
+    assert!(err.contains("error: WrongVault"), "{err}");
     // The vaults the wrong way round.
     let err = t.swap(&user, ua, ub, 1_000, 0, true, (t.vault_b, t.vault_a)).unwrap_err();
-    assert!(err.contains("Custom(7)"), "{err}");
+    assert!(err.contains("error: WrongVault"), "{err}");
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn only_the_admin_withdraws() {
     let mallory = Keypair::new();
     t.svm.airdrop(&mallory.pubkey(), 1_000_000_000).unwrap();
     let err = t.withdraw(&mallory, 100_000, 200_000).unwrap_err();
-    assert!(err.contains("Custom(5)"), "{err}");
+    assert!(err.contains("error: NotTheAdmin"), "{err}");
     let admin = t.admin.insecure_clone();
     t.withdraw(&admin, 40_000, 50_000).unwrap();
     assert_eq!((amount(&t.svm, &t.admin_a), amount(&t.svm, &t.admin_b)), (940_000, 850_000));
@@ -274,5 +274,5 @@ fn refuses_a_swap_on_an_empty_pool() {
     t.create().unwrap();
     let (user, ua, ub) = t.user();
     let err = t.swap(&user, ua, ub, 1_000, 0, true, (t.vault_a, t.vault_b)).unwrap_err();
-    assert!(err.contains("Custom(9)"), "{err}");
+    assert!(err.contains("error: NoLiquidity"), "{err}");
 }
