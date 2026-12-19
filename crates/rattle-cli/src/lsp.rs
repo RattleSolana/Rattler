@@ -1,5 +1,5 @@
 //! `rattle lsp`: the compiler's language server, with Rattler's standard
-//! library. The server (`rattle_svm::lsp`, what `rattle-svm lsp` runs)
+//! library. The server (`rattlec::lsp`, what `rattlec lsp` runs)
 //! reads a program's modules from the editor's open documents, then the
 //! disk; Rattler's standard library is built into `rattle`, not on disk.
 //! So when a document opens, this opens the standard library's files beside
@@ -8,8 +8,8 @@
 //! definition inside one points to `rattle-std:/<file>`, whose text a
 //! client gets with the `rattle/stdFile` request (`{ "file": "cpi.rt" }`).
 
-use rattle_build::rattle_svm::json::{obj, s, Json};
-use rattle_build::rattle_svm::lsp::Server;
+use rattle_build::rattlec::json::{obj, s, Json};
+use rattle_build::rattlec::lsp::Server;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::Path;

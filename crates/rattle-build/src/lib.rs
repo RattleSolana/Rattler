@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// The compiler, for what Rattler serves from it directly (the language
 /// server).
-pub use rattle_svm;
+pub use rattlec;
 
 /// The standard library, built in: a program's `mod rattle;` finds these
 /// files when there's no `rattle` folder next to its root file.
@@ -46,7 +46,7 @@ fn root(source: &Path) -> Result<(String, String), String> {
     Ok((root_name, src))
 }
 
-fn render(root_name: &str, e: rattle_svm::Error) -> String {
+fn render(root_name: &str, e: rattlec::Error) -> String {
     let rendered = e.render();
     if e.file.is_some() { rendered } else { format!("{root_name}:{rendered}") }
 }
@@ -56,8 +56,16 @@ fn render(root_name: &str, e: rattle_svm::Error) -> String {
 /// rendered with their file, line and a caret.
 pub fn compile(source: &Path) -> Result<Vec<u8>, String> {
     let (root_name, src) = root(source)?;
-    let out = rattle_svm::compile_files(&root_name, &src, &mut reader(source), rattle_svm::Options::default()).map_err(|e| render(&root_name, e))?;
-    Ok(rattle_svm::elf::write(&out))
+    let out = rattlec::compile_files(&root_name, &src, &mut reader(source), rattlec::Options::default()).map_err(|e| render(&root_name, e))?;
+    Ok(rattlec::elf::write(&out))
+}
+
+/// What compiles but is likely a mistake (such as a store into the memory
+/// the generated code uses), rendered like errors; empty when the program
+/// doesn't compile.
+pub fn warnings(source: &Path) -> Result<Vec<String>, String> {
+    let (root_name, src) = root(source)?;
+    Ok(rattlec::warnings_files(&root_name, &src, &mut reader(source)).into_iter().map(|w| render(&root_name, w)).collect())
 }
 
 /// The IDL the compiler writes from the program's declarations
@@ -65,7 +73,7 @@ pub fn compile(source: &Path) -> Result<Vec<u8>, String> {
 /// without them gets one with no instructions.
 pub fn declared_idl(source: &Path, name: &str) -> Result<String, String> {
     let (root_name, src) = root(source)?;
-    rattle_svm::idl_files(&root_name, &src, &mut reader(source), name).map_err(|e| render(&root_name, e))
+    rattlec::idl_files(&root_name, &src, &mut reader(source), name).map_err(|e| render(&root_name, e))
 }
 
 /// The standard library's files, by name (`mod.rt`, `cpi.rt`, ...).
@@ -83,22 +91,22 @@ pub fn std_file(name: &str) -> Option<&'static str> {
 /// address, base58.
 pub fn anchor_idl(source: &Path, name: &str, address: &str) -> Result<String, String> {
     let (root_name, src) = root(source)?;
-    rattle_svm::anchor_idl_files(&root_name, &src, &mut reader(source), name, address).map_err(|e| render(&root_name, e))
+    rattlec::anchor_idl_files(&root_name, &src, &mut reader(source), name, address).map_err(|e| render(&root_name, e))
 }
 
-/// `src` formatted as `rattle-svm fmt` formats it; None if it doesn't
+/// `src` formatted as `rattlec fmt` formats it; None if it doesn't
 /// parse.
 pub fn format(src: &str) -> Option<String> {
-    rattle_svm::fmt::format(src)
+    rattlec::fmt::format(src)
 }
 
-/// The compiler this build of Rattler uses: the Rattle-Svm commit the
+/// The compiler this build of Rattler uses: the rattlec commit the
 /// workspace pins, shortened.
 pub fn compiler_version() -> String {
     const MANIFEST: &str = include_str!("../../../Cargo.toml");
     MANIFEST
         .lines()
-        .find(|l| l.trim_start().starts_with("rattle-svm"))
+        .find(|l| l.trim_start().starts_with("rattlec "))
         .and_then(|l| l.split("rev = \"").nth(1))
         .map(|r| r.chars().take(7).collect())
         .unwrap_or_else(|| "unknown".into())

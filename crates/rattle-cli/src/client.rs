@@ -2,7 +2,7 @@
 //! The IDL itself is parsed and described in the rattle-build crate
 //! (crates/rattle-build/src/idl.rs) and in docs/clients.md.
 
-use rattle_build::idl::{AccountMeta, AccountType, Event, Idl, Instruction, Seed, Ty, GENERATED_ERRORS};
+use rattle_build::idl::{AccountMeta, AccountType, Event, Idl, Instruction, Seed, Ty, TypeDef, GENERATED_ERRORS};
 use crate::Opts;
 use std::fmt::Write as _;
 
@@ -14,6 +14,14 @@ fn ts_type(t: &Ty) -> String {
         Ty::Pubkey => "PublicKey".into(),
         Ty::Bytes(_) => "Uint8Array".into(),
         Ty::Array(t, _) => format!("{}[]", ts_type(t)),
+        Ty::VarBytes => "Uint8Array".into(),
+        Ty::Str => "string".into(),
+        Ty::Option(t) => format!("{} | null", ts_type(t)),
+        Ty::Vec(t) => match **t {
+            Ty::Option(_) => format!("({})[]", ts_type(t)),
+            _ => format!("{}[]", ts_type(t)),
+        },
+        Ty::Defined(n) => pascal(n),
     }
 }
 
@@ -67,6 +75,11 @@ fn encode(ty: &Ty, v: &str) -> String {
         Ty::Pubkey => format!("{v}.toBytes()"),
         Ty::Bytes(n) => format!("fixed({v}, {n})"),
         Ty::Array(e, n) => format!("concat(fixedArray({v}, {n}).map((x) => {}))", encode(e, "x")),
+        Ty::VarBytes => format!("borshBytes({v})"),
+        Ty::Str => format!("borshBytes(utf8Bytes({v}))"),
+        Ty::Option(e) => format!("borshOption({v}, (x) => {})", encode(e, "x")),
+        Ty::Vec(e) => format!("borshVec({v}, (x) => {})", encode(e, "x")),
+        Ty::Defined(n) => format!("encode{}({v})", pascal(n)),
         t if t.signed() => format!("int({v}, {})", t.size()),
         t => format!("uint({v}, {})", t.size()),
     }
@@ -165,8 +178,29 @@ function concat(parts: Uint8Array[]): Buffer {
   return Buffer.concat(parts.map((p) => Buffer.from(p)));
 }
 
+// Borsh's variable-length values: a u32 length or count first; an
+// option's 0 (none) or 1 (then the value).
+function utf8Bytes(s: string): Uint8Array {
+  return new TextEncoder().encode(s);
+}
+
+function borshBytes(bytes: Uint8Array): Buffer {
+  return concat([uint(bytes.length, 4), bytes]);
+}
+
+function borshVec<T>(items: T[], each: (x: T) => Uint8Array): Buffer {
+  return concat([uint(items.length, 4), ...items.map(each)]);
+}
+
+function borshOption<T>(v: T | null | undefined, some: (x: T) => Uint8Array): Uint8Array {
+  return v === null || v === undefined ? Uint8Array.of(0) : concat([Uint8Array.of(1), some(v)]);
+}
+
 "#,
     );
+    for d in &idl.types {
+        type_def(w, d, idl);
+    }
     let finders = finders(idl);
     for (key, f) in finders.iter().filter(|(k, _)| k.0.is_empty()) {
         finder(w, f, key, idl);
@@ -558,11 +592,44 @@ fn finder(w: &mut String, f: &str, key: &FinderKey, idl: &Idl) {
         .map(|s| match s {
             Seed::Const(c) => format!("new TextEncoder().encode({})", js_string(c)),
             Seed::Account(a) => format!("seeds.{}.toBytes()", camel(a)),
-            Seed::Arg(a) => encode(arg_type(key, idl, a), &format!("seeds.{}", camel(a))),
+            Seed::Arg(a) => seed_bytes(arg_type(key, idl, a), &format!("seeds.{}", camel(a))),
         })
         .collect();
     let _ = writeln!(w, "  return PublicKey.findProgramAddressSync([{}], programId);", parts.join(", "));
     let _ = writeln!(w, "}}\n");
+}
+
+/// A seed from an argument: its bytes as encoded, except that bytes and
+/// strings go without their length, as the program hashes them.
+fn seed_bytes(ty: &Ty, v: &str) -> String {
+    match ty {
+        Ty::VarBytes => v.to_string(),
+        Ty::Str => format!("utf8Bytes({v})"),
+        t => encode(t, v),
+    }
+}
+
+/// A struct argument's interface and encoder: its fields in order, packed.
+fn type_def(w: &mut String, d: &TypeDef, idl: &Idl) {
+    let p = pascal(&d.name);
+    // An account type of the same name already has the interface.
+    if !idl.accounts.iter().any(|a| pascal(&a.name) == p) {
+        let _ = writeln!(w, "export interface {p} {{");
+        for f in &d.fields {
+            let _ = writeln!(w, "  {}: {};", camel(&f.name), ts_type(&f.ty));
+        }
+        let _ = writeln!(w, "}}\n");
+    }
+    let _ = writeln!(w, "/** {} `{}` as an instruction argument: its fields in order, packed (Borsh). */", capital(article(&d.name)), d.name);
+    let _ = writeln!(w, "export function encode{p}(v: {p}): Buffer {{");
+    let parts: Vec<String> = d.fields.iter().map(|f| encode(&f.ty, &format!("v.{}", camel(&f.name)))).collect();
+    let _ = writeln!(w, "  return concat([{}]);", parts.join(", "));
+    let _ = writeln!(w, "}}\n");
+}
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 /// The instruction's seeded accounts whose seeds all resolve from its other
@@ -691,5 +758,47 @@ mod seed_tests {
         assert!(err.contains("nobody"), "{err}");
         let bad = IDL.replace(r#"{ "arg": "id" }"#, r#"{ "arg": "nope" }"#);
         assert!(Idl::parse(&bad).unwrap_err().contains("nope"));
+    }
+    /// The Borsh argument types: what the compiler's IDL writes for them.
+    const ARGS: &str = r#"{ "idl": "rattle/0.1", "name": "args",
+      "instructions": [{ "name": "go", "discriminator": 7,
+        "accounts": [{ "name": "spot", "signer": false, "writable": false, "seeds": [{ "const": "spot" }, { "arg": "label" }, { "arg": "blob" }] }],
+        "args": [{ "name": "label", "type": "string" }, { "name": "blob", "type": "bytes" },
+                 { "name": "maybe", "type": { "option": { "defined": "Params" } } },
+                 { "name": "legs", "type": { "vec": { "defined": "Leg" } } },
+                 { "name": "nested", "type": { "vec": { "option": "u64" } } },
+                 { "name": "id", "type": { "bytes": 4 } }] }],
+      "types": [{ "name": "Params", "fields": [{ "name": "fee", "type": "u16" }, { "name": "owner", "type": "pubkey" }] },
+                { "name": "Leg", "fields": [{ "name": "price", "type": "u64" }, { "name": "side", "type": "bool" }] }] }"#;
+
+    #[test]
+    fn encodes_borsh_arguments() {
+        let idl = Idl::parse(ARGS).unwrap();
+        let ts = typescript(&idl);
+        for want in [
+            "export interface Params {\n  fee: number;\n  owner: PublicKey;\n}",
+            "export function encodeParams(v: Params): Buffer {\n  return concat([uint(v.fee, 2), v.owner.toBytes()]);",
+            "export function encodeLeg(v: Leg): Buffer {\n  return concat([uint(v.price, 8), Uint8Array.of(v.side ? 1 : 0)]);",
+            "  label: string;\n  blob: Uint8Array;\n  maybe: Params | null;\n  legs: Leg[];\n  nested: (bigint | null)[];\n  id: Uint8Array;",
+            "borshBytes(utf8Bytes(args.label)), borshBytes(args.blob), borshOption(args.maybe, (x) => encodeParams(x)), borshVec(args.legs, (x) => encodeLeg(x)), borshVec(args.nested, (x) => borshOption(x, (x) => uint(x, 8))), fixed(args.id, 4)",
+            // Seeds hash a string's or bytes' contents, without the length.
+            "[new TextEncoder().encode(\"spot\"), utf8Bytes(seeds.label), seeds.blob]",
+        ] {
+            assert!(ts.contains(want), "missing {want}\n{ts}");
+        }
+    }
+
+    #[test]
+    fn refuses_what_borsh_arguments_cant_be() {
+        let missing = ARGS.replace(r#"{ "vec": { "defined": "Leg" } }"#, r#"{ "vec": { "defined": "Nope" } }"#);
+        assert!(Idl::parse(&missing).unwrap_err().contains("Nope"));
+        let itself = ARGS.replace(r#"{ "name": "side", "type": "bool" }"#, r#"{ "name": "next", "type": { "option": { "defined": "Leg" } } }"#);
+        assert!(Idl::parse(&itself).unwrap_err().contains("contains itself"));
+        // An account's data has a fixed layout: no strings there.
+        let account = ARGS.replace(r#""types": ["#, r#""accounts": [{ "name": "Note", "fields": [{ "name": "text", "type": "string" }] }], "types": ["#);
+        assert!(Idl::parse(&account).unwrap_err().contains("only an instruction argument"), "{:?}", Idl::parse(&account).err());
+        // Anchor's spelling of `defined` reads too.
+        let anchor = ARGS.replace(r#"{ "defined": "Leg" }"#, r#"{ "defined": { "name": "Leg" } }"#);
+        assert!(Idl::parse(&anchor).is_ok());
     }
 }

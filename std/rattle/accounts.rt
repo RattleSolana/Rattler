@@ -125,7 +125,7 @@ const RECORDED: u64 = 0x3_0000_0570;
 /// Where the compiler's generated loading (`#[accounts]`, `#[instruction]`)
 /// leaves the address of the instruction data's length, once its walk has
 /// recorded every account's starting data length in its header: the
-/// second word of its walk table (Rattle-Svm 0.3.0: `WALK_TABLE` + 8). The
+/// second word of its walk table (compiler 0.3.0 and later: `WALK_TABLE` + 8). The
 /// heap starts zeroed, so it reads 0 in a program without that loading.
 const COMPILER_WALK: u64 = 0x3_0000_7df8;
 

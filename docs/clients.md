@@ -75,7 +75,11 @@ should also read the accounts.
 
 `u8`–`u32` and `i8`–`i32` are `number`s, the wider integers `bigint`s,
 `pubkey` is a `PublicKey`, `bool` a `boolean`, bytes a `Uint8Array`, and
-an array a JS array of its element's type. Encoding refuses
+an array a JS array of its element's type. Instruction arguments can also
+be a `string`, variable-length bytes (`Uint8Array`), an `Option<T>` (`T |
+null`), a `Vec<T>` (a JS array) and a struct (an object of its fields; the
+client exports its interface and `encode<Struct>(value)`), encoded as Borsh
+encodes them, which is how the program decodes them. Encoding refuses
 values that don't fit rather than truncating them. Names become camelCase.
 
 ## The IDL format
@@ -108,7 +112,10 @@ values that don't fit rather than truncating them. Names become camelCase.
 ```
 
 * **Instruction data** is the discriminator's bytes, then each argument in
-  order, little-endian, with no padding. Discriminators must tell
+  order as Borsh encodes it: integers little-endian, with no padding; bytes,
+  strings and vecs after a u32 length or count; an option as 0, or 1 and
+  the value; a struct as its fields in order. The program refuses (code
+  101) data that is too short, too long or malformed. Discriminators must tell
   instructions apart (none may be a prefix of another).
 * **Accounts** are listed in the order the program reads them; `writable`
   and `signer` default to false. What the compiler checks or does to an
@@ -118,7 +125,11 @@ values that don't fit rather than truncating them. Names become camelCase.
   lamports to that account), `hasOne` (fields holding those accounts'
   keys), `realloc` (`{ payer, space, zero }`).
 * **Types**: `u8`–`u128`, `i8`–`i128`, `bool`, `pubkey`,
-  `{ "bytes": N }` and `{ "array": [T, N] }`.
+  `{ "bytes": N }` and `{ "array": [T, N] }`; for instruction arguments
+  also `"bytes"` (`&[u8]`, `Vec<u8>`), `"string"` (`&str`),
+  `{ "option": T }`, `{ "vec": T }` and `{ "defined": "Name" }`, a struct
+  that the IDL's `types` lists (`{ "name", "fields" }`). A seed from a
+  bytes or string argument is its contents, without the length.
 * **Account types**: an optional `discriminator` (bytes at the start), then
   the fields. `"layout": "c"` (the default) matches a `#[repr(C)]` struct in
   Rattle: each integer aligned to its size, at most 8; `pubkey`, bytes and
@@ -135,7 +146,7 @@ values that don't fit rather than truncating them. Names become camelCase.
 * **From the compiler**, when the program declares its instructions
   (`#[accounts]` and `#[instruction(N)]`; see [Accounts](accounts.md)).
   `rattle build` writes it, and a project's idl.json, if any, is not used.
-  This IDL (`"idl": "rattle/0.1"`, described in Rattle-Svm's docs/IDL.md)
+  This IDL (`"idl": "rattle/0.1"`, described in rattlec's docs/IDL.md)
   states each account type's size and field offsets, gives the
   discriminator as a number, and says what is checked on each account. An
   account whose address it fixes (`#[address(..)]`, such as the system

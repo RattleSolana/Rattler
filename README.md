@@ -73,7 +73,7 @@ everything around it, and has no language features of its own; see
 (`[workspace.dependencies]` in [Cargo.toml](Cargo.toml)), so a given
 `rattle` always builds the same bytes from the same source: that is what
 makes `rattle verify` work. To move to a newer compiler, change `rev`
-there, run `cargo update -p rattle-svm`, and run every check below.
+there, run `cargo update -p rattlec`, and run every check below.
 
 ## Checks
 

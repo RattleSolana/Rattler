@@ -96,4 +96,4 @@ gives functions that build each instruction and decode each account, for
 * [Calling other programs, and tokens](cpi-and-tokens.md).
 * [Testing](testing.md), [Deploying and verifying](deploying-and-verifying.md).
 * [Framework and compiler](framework-vs-compiler.md): what's where, and why.
-* The language itself: [LANGUAGE.md](https://github.com/RattleSolana/rattlec/blob/main/docs/LANGUAGE.md) in Rattle-Svm.
+* The language itself: [LANGUAGE.md](https://github.com/RattleSolana/rattlec/blob/main/docs/LANGUAGE.md) in rattlec.

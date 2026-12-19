@@ -21,6 +21,10 @@ pub fn run(args: &[String]) -> Result<Project, String> {
 
 pub fn build(project: &Project, quiet: bool) -> Result<(), String> {
     let so = rattle_build::compile(&project.source)?;
+    // Shown even with --quiet: each is likely a bug.
+    for w in rattle_build::warnings(&project.source)? {
+        eprintln!("{}: {w}", crate::style::warn("warning"));
+    }
     let dir = project.deploy_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
     std::fs::write(project.so_path(), &so).map_err(|e| format!("can't write {}: {e}", project.so_path().display()))?;

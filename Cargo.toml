@@ -8,6 +8,6 @@ resolver = "2"
 # The compiler, pinned to a commit of RattleSolana/rattlec's main, ahead
 # of its v0.4.0 tag (repin to the tag once it exists). To move to a newer
 # compiler: change `rev`, run
-# `cargo update -p rattle-svm`, then the full test suite (see CONTRIBUTING
+# `cargo update -p rattlec`, then the full test suite (see CONTRIBUTING
 # in README.md).
-rattle-svm = { git = "https://github.com/RattleSolana/rattlec", rev = "150c3c9dfab199d596378c3432f7b0447b2fb5cf" }
+rattlec = { git = "https://github.com/RattleSolana/rattlec", rev = "e85e6f5bdca27356a4442264fcb69ebdccd0f89b" }

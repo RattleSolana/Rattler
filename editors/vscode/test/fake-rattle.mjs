@@ -22,7 +22,7 @@ if (command === "fmt" && flag === "--stdin") {
       method: "textDocument/publishDiagnostics",
       params: {
         uri,
-        diagnostics: text.includes("nothing") ? [{ range: range(3, 4, 11), severity: 1, source: "rattle-svm", message: "unknown name `nothing`" }] : [],
+        diagnostics: text.includes("nothing") ? [{ range: range(3, 4, 11), severity: 1, source: "rattlec", message: "unknown name `nothing`" }] : [],
       },
     });
   const handle = (msg) => {

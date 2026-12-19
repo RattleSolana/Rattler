@@ -56,7 +56,7 @@ pub fn idl(args: &[String]) -> Result<(), String> {
 }
 
 /// `rattle fmt`: formats the project's .rt files (or the ones named) in
-/// place, as `rattle-svm fmt` does; `--check` lists those that aren't
+/// place, as `rattlec fmt` does; `--check` lists those that aren't
 /// formatted and fails; `--stdin` formats standard input to standard
 /// output, for editors.
 pub fn fmt(args: &[String]) -> Result<(), String> {
@@ -161,7 +161,7 @@ pub fn clean(args: &[String]) -> Result<(), String> {
 /// `rattle doctor`: checks the tools the workflow uses.
 pub fn doctor(args: &[String]) -> Result<(), String> {
     Opts::parse(args, &[], &[])?;
-    println!("rattle {} (compiler rattle-svm {})", env!("CARGO_PKG_VERSION"), rattle_build::compiler_version());
+    println!("rattle {} (compiler rattlec {})", env!("CARGO_PKG_VERSION"), rattle_build::compiler_version());
     let mut missing_required = false;
     let checks: [(&str, &[&str], bool, &str); 4] = [
         ("cargo", &["--version"], true, "`rattle test` runs the tests with it: https://rustup.rs"),
@@ -181,6 +181,17 @@ pub fn doctor(args: &[String]) -> Result<(), String> {
                 missing_required |= required;
             }
         }
+    }
+    // The standalone compiler is optional: rattle has it built in. Its
+    // binary is `rattlec`; v0.4.0 also ships it as `rattle-svm`, the old name.
+    let found = ["rattlec", "rattle-svm"].into_iter().find_map(|tool| {
+        let out = Command::new(tool).arg("--version").output().ok().filter(|o| o.status.success())?;
+        Some((tool, String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").trim().to_string()))
+    });
+    match found {
+        Some(("rattlec", v)) => println!("{} rattlec: {v}", crate::style::ok("ok")),
+        Some((old, v)) => println!("{} {old}: {v} (the compiler's old name; it's `rattlec` from v0.4.0)", crate::style::warn("note")),
+        None => println!("{} rattlec: optional, rattle has the compiler built in", crate::style::warn("not found")),
     }
     match Project::here() {
         Ok(p) => println!("{} project `{}` ({})", crate::style::ok("ok"), p.name, crate::style::shown(&p.source)),

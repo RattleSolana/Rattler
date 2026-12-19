@@ -2,7 +2,7 @@
 
 Rattle is two projects.
 
-**[Rattle-Svm](https://github.com/RattleSolana/rattlec)** is the
+**[rattlec](https://github.com/RattleSolana/rattlec)** is the
 compiler: Rattle source in, an sBPF program out. It owns the language:
 syntax, types, checked arithmetic, structs and modules, what's an error,
 and everything that must be decided while compiling, such as
@@ -28,7 +28,7 @@ or replace it: put your own `rattle/` folder next to `src/lib.rt` and
 ## The compiler inside `rattle`
 
 `rattle` uses the compiler as a library, pinned to one commit of
-Rattle-Svm in Rattler's `Cargo.toml`. That's what makes builds
+rattlec in Rattler's `Cargo.toml`. That's what makes builds
 reproducible: one `rattle` version, one compiler, the same bytes. A new
 Rattler release moves the pin forward after the full test suite (the
 standard library in the VM, every template, the clients) passes on it.

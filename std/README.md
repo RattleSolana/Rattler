@@ -24,7 +24,7 @@ mod rattle;
 use rattle::accounts::*;
 ```
 
-With `rattle-svm` alone, point at this folder:
+With `rattlec` alone, point at this folder:
 
 ```rust
 #[path = "path/to/std/rattle/mod.rt"]

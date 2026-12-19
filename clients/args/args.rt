@@ -1,0 +1,89 @@
+// Every kind of instruction argument, as the compiler's own tests decode
+// them: instructions 1 to 4 are the program of rattlec's
+// harness/tests/args.rs, and 5 is `everything` from its
+// compiler/tests/programs/anchor_args.rt (the bytes in everything.hex are
+// that test's, from the `borsh` crate). Each logs what it decoded.
+
+use sol::*;
+
+#[accounts]
+struct Nothing {}
+
+#[repr(C)]
+struct Params {
+    fee: u16,
+    amount: u64,
+    open: bool,
+    tag: [u8; 3],
+}
+
+#[repr(C, packed)]
+struct Leg {
+    price: u64,
+    side: bool,
+}
+
+#[repr(C)]
+struct Pair {
+    a: u32,
+    b: u32,
+}
+
+#[instruction(1)]
+fn keys(a: &Nothing, owner: Pubkey, seed: [u8; 4], memo: &[u8], name: &str) -> u64 {
+    log_u64(owner[0] as u64, owner[31] as u64, seed[3] as u64, memo.len(), name.len());
+    log(name);
+    log(memo);
+    0
+}
+
+#[instruction(2)]
+fn options(a: &Nothing, x: Option<u64>, k: Option<Pubkey>, s: Option<&str>, b: Option<bool>) -> u64 {
+    log_u64(x.unwrap_or(77), k.is_some() as u64, b.is_some() as u64, b.unwrap_or(false) as u64, 0);
+    if let Some(key) = k {
+        log_u64(key[0] as u64, key.len(), 0, 0, 0);
+    }
+    log(s.unwrap_or("no name"));
+    0
+}
+
+#[instruction(3)]
+fn structs(a: &Nothing, p: &Params, pair: &Pair, maybe: Option<&Params>) -> u64 {
+    log_u64(p.fee as u64, p.amount, p.open as u64, p.tag[2] as u64, Params::SIZE);
+    log_u64(pair.a as u64, pair.b as u64, 0, 0, 0);
+    if let Some(q) = maybe {
+        log_u64(q.fee as u64, q.amount, 0, 0, 0);
+    }
+    0
+}
+
+#[instruction(4)]
+fn vecs(a: &Nothing, xs: Vec<u64>, legs: Vec<Leg>, keys: Vec<Pubkey>, flags: Vec<bool>, raw: Vec<u8>, last: i32) -> u64 {
+    let mut sum = 0u64;
+    let mut i = 0;
+    while i < xs.len() {
+        sum += xs[i];
+        i += 1;
+    }
+    let mut buys = 0u64;
+    i = 0;
+    while i < legs.len() {
+        if legs[i].side { buys += legs[i].price; }
+        i += 1;
+    }
+    log_u64(xs.len(), sum, legs.len(), buys, keys.len());
+    if !keys.is_empty() {
+        log_u64(keys[keys.len() - 1][0] as u64, flags.len(), raw.len(), last as u64, 0);
+    }
+    0
+}
+
+/// Every kind of argument, in Borsh's layout.
+#[instruction(5)]
+fn everything(a: &Nothing, owner: Pubkey, seed: [u8; 4], memo: &[u8], name: &str, x: Option<u64>, p: &Params, legs: Vec<Leg>, keys: Vec<Pubkey>, flag: Option<bool>) -> u64 {
+    log_u64(owner[0] as u64, seed[3] as u64, memo.len(), name.len(), x.unwrap());
+    log_u64(p.fee as u64, p.amount, p.open as u64, legs.len(), legs[1].price);
+    log_u64(keys[0][0] as u64, flag.is_none() as u64, p.tag[2] as u64, 0, 0);
+    log(name);
+    0
+}

@@ -2,7 +2,7 @@
 
 Rattler is the framework for writing Solana programs in Rattle: the
 `rattle` tool, a standard library, TypeScript clients and templates, on the
-[Rattle-Svm](https://github.com/RattleSolana/rattlec) compiler.
+[rattlec](https://github.com/RattleSolana/rattlec) compiler.
 
 ## Start here
 

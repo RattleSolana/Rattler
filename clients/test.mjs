@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PublicKey } from "@solana/web3.js";
 
@@ -171,6 +171,25 @@ try {
     assert.deepEqual(counter.errorFor(6000), { name: "NotTheAuthority", msg: "Only the counter's authority may add to it." });
     assert.equal(counter.explainError({ InstructionError: [0, { Custom: 6000 }] }).msg, "Only the counter's authority may add to it.");
     assert.ok(counter.errorFor(2007).msg.length > 0, "the generated checks' codes have messages too");
+  });
+
+  // Every kind of argument (Pubkey, [u8; N], bytes, string, Option,
+  // structs, Vec), encoded by a generated client and decoded by a program
+  // in litesvm: args/args.rt, from rattlec's own tests. Its TypeScript test
+  // runs as a project's would, with `rattle test --ts`.
+  await test("arguments: the client's Borsh bytes are what the program decodes", async () => {
+    execFileSync(rattle, ["new", "args", "--template", "counter"], { cwd: dir, stdio: "pipe" });
+    const project = join(dir, "args");
+    const here = new URL("./args/", import.meta.url).pathname;
+    copyFileSync(join(here, "args.rt"), join(project, "src", "lib.rt"));
+    const ts = join(project, "tests", "ts");
+    for (const f of readdirSync(ts).filter((f) => f.endsWith(".test.ts"))) rmSync(join(ts, f));
+    for (const f of ["args.test.ts", "everything.hex"]) copyFileSync(join(here, f), join(ts, f));
+    try {
+      execFileSync(rattle, ["test", "--ts"], { cwd: project, stdio: "pipe" });
+    } catch (e) {
+      throw new Error(`rattle test --ts failed:\n${e.stdout}\n${e.stderr}`);
+    }
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });

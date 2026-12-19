@@ -1,6 +1,6 @@
 //! `rattle`: the command-line tool for writing Solana programs in Rattle.
 //!
-//! The compiler (rattle-svm) turns one program into an sBPF binary; this
+//! The compiler (rattlec) turns one program into an sBPF binary; this
 //! tool is the workflow around it: projects, the standard library, tests,
 //! deploys, byte-for-byte verification and client generation.
 
@@ -93,7 +93,7 @@ fn main() -> ExitCode {
         }
     }
     // The compiler recurses over the syntax tree: give it the stack the
-    // rattle-svm command gives it.
+    // rattlec command gives it.
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(run)

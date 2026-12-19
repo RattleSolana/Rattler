@@ -104,7 +104,7 @@ let c = Counter::at(typed_data(counter));   // the Counter, after the 8 bytes
 A failed check returns its own code (2000 and up) and logs which account
 failed and why. `rattle build` then writes the IDL from the declarations,
 seeds included, so clients derive the addresses. Every template is written
-this way; the language reference (Rattle-Svm's docs/LANGUAGE.md) has the
+this way; the language reference (rattlec's docs/LANGUAGE.md) has the
 details. A field typed `Pubkey` (32 bytes) is an address to the IDL, so
 clients read it as a `PublicKey`.
 

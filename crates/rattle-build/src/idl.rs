@@ -14,15 +14,19 @@
 //!
 //! Two dialects are read: the one above, written by hand, and the one the
 //! compiler writes from a program's declarations (`"idl": "rattle/0.1"`,
-//! described in Rattle-Svm's docs/IDL.md), which gives the discriminator as
+//! described in rattlec's docs/IDL.md), which gives the discriminator as
 //! a number, account sizes and field offsets explicitly, and may have
 //! `{ "ref": "Name" }` fields (8-byte references). Unknown fields are
 //! ignored, so either can grow.
 //!
 //! Types: u8, u16, u32, u64, u128, i8, i16, i32, i64, i128 (two's
-//! complement), bool, pubkey, `{ "bytes": N }`, and `{ "array": [T, N] }`.
-//! Instruction data is the discriminator's bytes, then each argument
-//! little-endian, packed. Account data starts with the account type's
+//! complement), bool, pubkey, `{ "bytes": N }`, and `{ "array": [T, N] }`;
+//! for instruction arguments also `"bytes"` (`&[u8]`, `Vec<u8>`),
+//! `"string"`, `{ "option": T }`, `{ "vec": T }` and `{ "defined": "S" }`
+//! (a struct listed in `types`). Instruction data is the discriminator's
+//! bytes, then each argument as Borsh encodes it: integers little-endian,
+//! packed; a length or count as a u32 before bytes, strings and vecs; an
+//! option's 0 or 1 before its value. Account data starts with the account type's
 //! discriminator (if any), then its fields by `layout`: "c" (Rattle's
 //! `#[repr(C)]`: integers aligned to their size, at most 8; bytes and
 //! bools to 1) or "packed".
@@ -48,6 +52,16 @@ pub enum Ty {
     Array(Box<Ty>, usize),
     /// A reference to another struct: 8 bytes, an address.
     Ref(String),
+    /// Arguments only: `&[u8]` or `Vec<u8>`, a u32 length then the bytes.
+    VarBytes,
+    /// Arguments only: `&str`, a u32 length then UTF-8.
+    Str,
+    /// Arguments only: `Option<T>`, a 0 or 1 byte, then a `T` after a 1.
+    Option(Box<Ty>),
+    /// Arguments only: `Vec<T>`, a u32 count, then the elements.
+    Vec(Box<Ty>),
+    /// Arguments only: a struct of `types`, its fields in order, packed.
+    Defined(String),
 }
 
 impl Ty {
@@ -64,6 +78,17 @@ impl Ty {
         if let Some(r) = v.get("ref") {
             return Ok(Ty::Ref(r.as_str().ok_or("`ref` needs a struct's name")?.to_string()));
         }
+        if let Some(t) = v.get("option") {
+            return Ok(Ty::Option(Box::new(Ty::parse(t)?)));
+        }
+        if let Some(t) = v.get("vec") {
+            return Ok(Ty::Vec(Box::new(Ty::parse(t)?)));
+        }
+        if let Some(d) = v.get("defined") {
+            // The compiler writes a name; Anchor's dialect, `{ "name": .. }`.
+            let name = d.as_str().or(d.get("name").and_then(Value::as_str)).ok_or("`defined` needs a struct's name")?;
+            return Ok(Ty::Defined(name.to_string()));
+        }
         Ok(match v.as_str().ok_or(format!("a type is a name or {{\"bytes\": N}}, not {v}"))? {
             "u8" => Ty::U8,
             "u16" => Ty::U16,
@@ -77,12 +102,26 @@ impl Ty {
             "i128" => Ty::I128,
             "bool" => Ty::Bool,
             "pubkey" => Ty::Pubkey,
-            other => return Err(format!("unknown type `{other}`: use u8..u128, i8..i128, bool, pubkey, {{\"bytes\": N}} or {{\"array\": [T, N]}}")),
+            "bytes" => Ty::VarBytes,
+            "string" => Ty::Str,
+            other => return Err(format!("unknown type `{other}`: use u8..u128, i8..i128, bool, pubkey, {{\"bytes\": N}}, {{\"array\": [T, N]}}, or for arguments bytes, string, {{\"option\": T}}, {{\"vec\": T}} or {{\"defined\": \"Name\"}}")),
         })
     }
 
+    /// Whether every value takes the same number of bytes (and the type can
+    /// be an account's or an event's field).
+    pub fn fixed(&self) -> bool {
+        match self {
+            Ty::VarBytes | Ty::Str | Ty::Option(_) | Ty::Vec(_) | Ty::Defined(_) => false,
+            Ty::Array(t, _) => t.fixed(),
+            _ => true,
+        }
+    }
+
+    /// The size in bytes of a fixed-size type (see `fixed`).
     pub fn size(&self) -> usize {
         match self {
+            Ty::VarBytes | Ty::Str | Ty::Option(_) | Ty::Vec(_) | Ty::Defined(_) => panic!("{} has no fixed size", self.rust()),
             Ty::U8 | Ty::I8 | Ty::Bool => 1,
             Ty::U16 | Ty::I16 => 2,
             Ty::U32 | Ty::I32 => 4,
@@ -117,6 +156,11 @@ impl Ty {
             Ty::Bytes(n) => format!("[u8; {n}]"),
             Ty::Array(t, n) => format!("[{}; {n}]", t.rust()),
             Ty::Ref(s) => format!("&{s}"),
+            Ty::VarBytes => "&[u8]".into(),
+            Ty::Str => "&str".into(),
+            Ty::Option(t) => format!("Option<{}>", t.rust()),
+            Ty::Vec(t) => format!("Vec<{}>", t.rust()),
+            Ty::Defined(s) => format!("&{s}"),
         }
     }
 
@@ -246,6 +290,13 @@ pub struct ErrorCode {
     pub msg: String,
 }
 
+/// A struct that instruction arguments name with `{ "defined": .. }`.
+#[derive(Debug)]
+pub struct TypeDef {
+    pub name: String,
+    pub fields: Vec<Field>,
+}
+
 #[derive(Debug)]
 pub struct Idl {
     pub name: String,
@@ -254,6 +305,24 @@ pub struct Idl {
     pub accounts: Vec<AccountType>,
     pub events: Vec<Event>,
     pub errors: Vec<ErrorCode>,
+    pub types: Vec<TypeDef>,
+}
+
+/// The struct names a type uses through `defined`, at any depth.
+fn defined_names<'a>(t: &'a Ty, out: &mut Vec<&'a str>) {
+    match t {
+        Ty::Defined(n) => out.push(n),
+        Ty::Option(t) | Ty::Vec(t) | Ty::Array(t, _) => defined_names(t, out),
+        _ => {}
+    }
+}
+
+/// Refuses a field of an account or event whose size varies.
+fn fixed_fields(fields: &[Field], what: &str) -> Result<(), String> {
+    match fields.iter().find(|f| !f.ty.fixed()) {
+        Some(f) => Err(format!("`{what}`'s field `{}` is {}, which only an instruction argument can be", f.name, f.ty.rust())),
+        None => Ok(()),
+    }
 }
 
 fn ident(v: Option<&Value>, what: &str) -> Result<String, String> {
@@ -388,6 +457,7 @@ impl Idl {
                 other => return Err(format!("`{n}`: layout `{other}` is neither \"c\" nor \"packed\"")),
             };
             let fields = fields(a, "fields", &n)?;
+            fixed_fields(&fields, &n)?;
             let offsets: Vec<Option<usize>> = list(a, "fields")?.iter().map(|f| f.get("offset").and_then(Value::as_u64).map(|o| o as usize)).collect();
             let stated = match (a.get("size").and_then(Value::as_u64), offsets.iter().all(Option::is_some)) {
                 (Some(size), true) => {
@@ -410,7 +480,9 @@ impl Idl {
             if discriminator.len() != 8 {
                 return Err(format!("event `{name}` needs an 8-byte discriminator"));
             }
-            events.push(Event { fields: fields(e, "fields", &name)?, discriminator, name });
+            let fs = fields(e, "fields", &name)?;
+            fixed_fields(&fs, &name)?;
+            events.push(Event { fields: fs, discriminator, name });
         }
         for (i, a) in events.iter().enumerate() {
             if events[i + 1..].iter().any(|b| b.discriminator == a.discriminator) {
@@ -423,7 +495,45 @@ impl Idl {
             let code = e.get("code").and_then(Value::as_u64).filter(|&c| c <= u32::MAX as u64).ok_or(format!("error `{name}` needs a code"))? as u32;
             errors.push(ErrorCode { code, name, msg: e.get("msg").and_then(Value::as_str).unwrap_or("").to_string() });
         }
-        Ok(Idl { name, version, instructions, accounts, events, errors })
+        let mut types: Vec<TypeDef> = vec![];
+        for d in list(&v, "types")? {
+            let name = ident(d.get("name"), "a type")?;
+            if types.iter().any(|t| t.name == name) {
+                return Err(format!("two types are named `{name}`"));
+            }
+            types.push(TypeDef { fields: fields(d, "fields", &name)?, name });
+        }
+        let all_args = instructions.iter().flat_map(|ix| ix.args.iter()).chain(types.iter().flat_map(|t| t.fields.iter()));
+        for f in all_args {
+            let mut used = vec![];
+            defined_names(&f.ty, &mut used);
+            if let Some(missing) = used.into_iter().find(|n| !types.iter().any(|t| t.name == *n)) {
+                return Err(format!("`{}` is a `{missing}`, which `types` doesn't list", f.name));
+            }
+        }
+        // A struct can't hold itself, directly or through others: its
+        // encoding would never end.
+        for t in &types {
+            let mut seen = vec![t.name.as_str()];
+            let mut todo: Vec<&str> = vec![t.name.as_str()];
+            while let Some(n) = todo.pop() {
+                let Some(def) = types.iter().find(|d| d.name == n) else { continue };
+                for f in &def.fields {
+                    let mut used = vec![];
+                    defined_names(&f.ty, &mut used);
+                    for u in used {
+                        if u == t.name {
+                            return Err(format!("the type `{}` contains itself", t.name));
+                        }
+                        if !seen.contains(&u) {
+                            seen.push(u);
+                            todo.push(u);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Idl { name, version, instructions, accounts, events, errors, types })
     }
 }
 
@@ -514,7 +624,7 @@ mod tests {
         assert_eq!(idl.accounts[1].size(), 7);
     }
 
-    /// The compiler's dialect, as Rattle-Svm's docs/IDL.md shows it.
+    /// The compiler's dialect, as rattlec's docs/IDL.md shows it.
     const COMPILER: &str = r#"{
       "idl": "rattle/0.1", "name": "amm",
       "instructions": [{ "name": "swap_x", "discriminator": 1,

@@ -11,7 +11,7 @@ written again in Rattle. Its account layouts can match an Anchor
 program's, because the account discriminator is the same (below).
 
 `#[init(payer)]`, `#[close]`, `#[realloc]`, `#[has_one]`, `#[constraint]`
-and events need Rattle-Svm 0.3.0, which this Rattler pins.
+and events need compiler 0.3.0 or later, which this Rattler pins.
 
 ## Accounts
 
