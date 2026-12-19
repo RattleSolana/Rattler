@@ -156,3 +156,19 @@ fn attack_an_account_of_another_type() {
     let err = t.increment(&fake, &stranger, 1).unwrap_err();
     assert!(err.contains("Custom(2007)"), "{err}");
 }
+
+#[test]
+fn attack_initialize_again_to_become_the_authority() {
+    let mut t = setup();
+    let counter = Keypair::new();
+    t.initialize(&counter).unwrap();
+    let payer = t.payer.insecure_clone();
+    t.increment(&counter.pubkey(), &payer, 5).unwrap();
+    let before = t.svm.get_account(&counter.pubkey()).unwrap().data;
+    // Initialized again, paid by someone else, who would be its authority.
+    let other = Keypair::new();
+    t.svm.airdrop(&other.pubkey(), 10_000_000_000).unwrap();
+    t.payer = other;
+    assert!(t.initialize(&counter).is_err());
+    assert_eq!(t.svm.get_account(&counter.pubkey()).unwrap().data, before);
+}

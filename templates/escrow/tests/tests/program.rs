@@ -367,3 +367,49 @@ fn attack_an_escrow_of_another_type() {
     assert!(err.contains("Custom(2007)"), "{err}");
     assert!(t.untouched());
 }
+
+/// A Token-2022 multisig, 355 bytes: m, n, is_initialized, then 11 signer
+/// keys whoever makes it chooses. Keys chosen so its bytes also read as a
+/// mint (initialized at byte 45, account type 1 at byte 165) or a token
+/// account (account type 2): a check that looked only at sizes and type
+/// bytes would take it.
+fn token_2022_multisig(account_type: u8) -> Vec<u8> {
+    let mut d = vec![0u8; 355];
+    d[0..3].copy_from_slice(&[1, 1, 1]);
+    d[44] = 6;
+    d[45] = 1;
+    d[108] = 1;
+    d[165] = account_type;
+    d
+}
+
+#[test]
+fn attack_a_multisig_as_a_mint() {
+    let mut t = T::new();
+    let fake = Address::new_unique();
+    t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_multisig(1), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
+    t.mint_b = fake;
+    let err = t.make(t.escrow, t.vault).unwrap_err();
+    assert!(err.contains("Custom(2011)") && err.contains("mint_b"), "{err}");
+    assert_eq!(t.amount(&t.maker_a), OFFER);
+}
+
+#[test]
+fn attack_a_multisig_as_a_token_account() {
+    let mut t = T::new();
+    let fake = Address::new_unique();
+    t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_multisig(2), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
+    t.maker_a = fake;
+    let err = t.make(t.escrow, t.vault).unwrap_err();
+    assert!(err.contains("Custom(2011)") && err.contains("maker_a"), "{err}");
+}
+
+#[test]
+fn attack_make_the_same_escrow_again() {
+    let mut t = made();
+    // The same maker and id: the escrow exists, so it can't be made again
+    // with new terms.
+    let before = t.svm.get_account(&t.escrow).unwrap().data;
+    assert!(t.make(t.escrow, t.vault).is_err());
+    assert_eq!(t.svm.get_account(&t.escrow).unwrap().data, before);
+}

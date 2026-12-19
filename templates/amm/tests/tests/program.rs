@@ -303,3 +303,47 @@ fn attack_a_pool_of_another_type() {
     let err = t.swap(&user, ua, ub, 1_000, 0, true, (t.vault_a, t.vault_b)).unwrap_err();
     assert!(err.contains("Custom(2007)"), "{err}");
 }
+
+/// A Token-2022 multisig, 355 bytes: m, n, is_initialized, then 11 signer
+/// keys whoever makes it chooses. Keys chosen so its bytes also read as a
+/// mint (initialized at byte 45, account type 1 at byte 165) or a token
+/// account (account type 2): a check that looked only at sizes and type
+/// bytes would take it.
+fn token_2022_multisig(account_type: u8) -> Vec<u8> {
+    let mut d = vec![0u8; 355];
+    d[0..3].copy_from_slice(&[1, 1, 1]);
+    d[44] = 6;
+    d[45] = 1;
+    d[108] = 1;
+    d[165] = account_type;
+    d
+}
+
+fn token_2022() -> Address {
+    id("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
+}
+
+#[test]
+fn attack_a_multisig_as_a_mint() {
+    let mut t = T::new();
+    let fake = Address::new_unique();
+    t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_multisig(1), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
+    t.mint_b = fake;
+    t.pool = Address::find_program_address(&[b"pool", t.mint_a.as_ref(), fake.as_ref()], &t.id).0;
+    t.authority = Address::find_program_address(&[b"authority", t.pool.as_ref()], &t.id).0;
+    let err = t.create().unwrap_err();
+    assert!(err.contains("Custom(2011)") && err.contains("mint_b"), "{err}");
+}
+
+#[test]
+fn attack_create_the_pool_again() {
+    let mut t = T::new();
+    t.create().unwrap();
+    let before = t.svm.get_account(&t.pool).unwrap().data;
+    // Someone else creates the same pool again, to become its admin.
+    let other = Keypair::new();
+    t.svm.airdrop(&other.pubkey(), 10_000_000_000).unwrap();
+    t.admin = other;
+    assert!(t.create().is_err());
+    assert_eq!(t.svm.get_account(&t.pool).unwrap().data, before);
+}

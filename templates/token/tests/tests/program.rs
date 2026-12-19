@@ -231,3 +231,15 @@ fn attack_a_token_2022_mint_as_a_token_account() {
     assert!(err.contains("Custom(2011)") && err.contains("destination"), "{err}");
     assert_eq!(t.balance(&a), 100);
 }
+
+#[test]
+fn attack_create_again_to_become_the_admin() {
+    let mut t = T::new();
+    t.create().unwrap();
+    let before = t.svm.get_account(&t.config).unwrap().data;
+    let other = Keypair::new();
+    t.svm.airdrop(&other.pubkey(), 10_000_000_000).unwrap();
+    t.admin = other;
+    assert!(t.create().is_err());
+    assert_eq!(t.svm.get_account(&t.config).unwrap().data, before);
+}

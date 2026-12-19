@@ -85,10 +85,10 @@ duplicates, checks each attribute, and decodes the arguments:
 | `#[owner(program)]`, `#[owner("..")]` | who owns it (`Account<T>` defaults to this program) |
 | `#[address("..")]` | it is that address |
 | `#[seeds("vault", user)]` | it is this program's address for these seeds (strings, or other accounts' keys); its bump is `a.vault_bump` |
-| `#[mint]` | it is an SPL token mint |
-| `#[token(mint = m, authority = u)]` | it is a token account, of mint `m`, owned by `u` (each optional) |
-| `#[discriminator(N)]` | its data starts with `N` instead of its type's discriminator |
-| `#[init]` | an `Account<T>` being made a `T`: its first 8 bytes are still 0, and loading writes the discriminator |
+| `#[mint]` | it is an initialized SPL token mint (Token or Token-2022): never a token account or a multisig |
+| `#[token(mint = m, authority = u)]` | it is an initialized, unfrozen token account, under its mint's token program, of mint `m`, owned by `u` (each optional; `allow_frozen` accepts a frozen one, `no_extensions` refuses Token-2022 extensions) |
+| `#[discriminator(N)]` | its data starts with `N` instead of its type's discriminator (never 0, never another type's; needed where two types share a name) |
+| `#[init]` | an `Account<T>` being made a `T`: all of its data is still 0, and loading writes the discriminator; it must also be `#[signer]` (a new keypair account) or `#[seeds(..)]` |
 
 Every `Account<T>` starts with its type's discriminator, the first 8 bytes
 of SHA-256(`"account:T"`), and the `T` follows at byte 8: so an account of
