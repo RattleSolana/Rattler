@@ -29,8 +29,12 @@ struct Counter {
     count: u64,
 }
 
-/// Only the counter's authority may add to it.
-const WRONG_AUTHORITY: u64 = 6000;
+/// The counter's errors: codes from 6000, names in the IDL and the log.
+#[error]
+enum CounterError {
+    /// Only the counter's authority may add to it.
+    WrongAuthority,
+}
 
 #[accounts]
 struct Initialize {
@@ -75,7 +79,7 @@ struct Increment {
 #[instruction(1)]
 fn increment(a: &Increment, amount: u64) -> u64 {
     if !key_eq(a.counter.authority.as_ptr(), a.authority.key.as_ptr()) {
-        return WRONG_AUTHORITY;
+        return CounterError::WrongAuthority;
     }
     // Checked: adding past u64::MAX aborts the transaction.
     a.counter.count += amount;

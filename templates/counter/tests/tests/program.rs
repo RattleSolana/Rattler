@@ -39,7 +39,8 @@ impl T {
         self.svm.expire_blockhash();
         let ix = Instruction { program_id: self.id, accounts, data };
         let tx = Transaction::new(signers, Message::new(&[ix], Some(&signers[0].pubkey())), self.svm.latest_blockhash());
-        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err))
+        // On failure: the error, then the program's log, so tests can check both.
+        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
     }
 
     fn initialize(&mut self, counter: &Keypair) -> Result<(), String> {
@@ -86,6 +87,7 @@ fn only_the_authority_adds() {
     t.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
     let err = t.increment(&counter.pubkey(), &stranger, 1).unwrap_err();
     assert!(err.contains("Custom(6000)"), "{err}");
+    assert!(err.contains("error: WrongAuthority"), "{err}");
     assert_eq!(t.count(&counter.pubkey()), 0);
 }
 
