@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.2 (2026-12-19)
+
+On Rattle-Svm 0.2.0 (da7cd5e).
+
+### Security
+
+* The two compiler issues 0.1.1 listed are fixed: `a[i] op= v` evaluates
+  its index once, and the compiler library's `next_account` aborts on a
+  repeated account (use `account(input, i)` for one that may repeat).
+  Neither affected Rattler's templates or standard library: the templates
+  declare their accounts with `#[accounts]`, and the standard library's
+  `begin` refuses repeated accounts before `account` reads any.
+* From the compiler: a struct loaded by `#[accounts]` can't also be read
+  by hand (`S::load`, `S::at`) beside the instructions, and an
+  `Account<T>` can't hold reference fields.
+
+### Changes
+
+* The macOS (arm64) binary is cross-built on Linux: GitHub's macOS
+  runners never picked up the v0.1.0 and v0.1.1 jobs, so neither release
+  has one.
+* The amm template picks a swap's vaults with a function returning a
+  tuple, new in the compiler (as are local arrays and signed integers).
+
 ## 0.1.1 (2026-12-19)
 
 On Rattle-Svm 629cfaa.
@@ -38,20 +62,6 @@ On Rattle-Svm 629cfaa.
   multisig passed as a mint (and, in escrow, as a token account); counter,
   token, amm, escrow and vault creating an existing account again to take
   it over.
-
-### Known issues
-
-Both are in the compiler, to be fixed in 0.1.2; no template or standard
-library code is affected.
-
-* The compiler library's `next_account` / `account` helpers (its
-  `lib/cpi.rt`, not Rattler's standard library) misread an account passed
-  again at the end of an instruction's account list. Don't use them on
-  accounts that could be duplicates: declare the accounts with
-  `#[accounts]`, which refuses duplicates.
-* `a[i] op= v` (`+=`, `-=`, ...) evaluates the index `i` twice. Don't give
-  it an index with side effects (a call that changes state): compute it
-  into a `let` first.
 
 ### Changes
 

@@ -88,7 +88,7 @@ CI runs all of them on every push.
 ## Status
 
 > **Security: v0.1.0's generated `Account<T>` checks don't distinguish
-> account types of the same size; upgrade to v0.1.1.** See the
+> account types of the same size; upgrade to v0.1.2.** See the
 > [changelog](CHANGELOG.md#011-2026-12-19). Account layouts move 8 bytes
 > (a type discriminator) between the two.
 

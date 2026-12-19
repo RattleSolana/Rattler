@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "rattle-build"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rattle-svm",
  "serde_json",
@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "rattle-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rattle-build",
  "serde_json",
