@@ -82,8 +82,18 @@ read in one sitting and believe.
 * Write the rules in the spec's order, and check them in the order the
   program will: the account checks the compiler generates first (they run
   as the accounts load), then the handler's.
-* Use checked arithmetic, and no clever encodings: if the model and the
-  program disagree, it should be because the program is wrong.
+* No clever encodings: if the model and the program disagree, it should
+  be because the program is wrong.
+* Check every sum, as the program does. Rattle's arithmetic aborts on an
+  overflow; Rust's `+` in a release build wraps, so a model with plain
+  `+` holds a wrapped number where the program stopped. Return
+  `Error::Aborted` (its code is `None`: an abort has none) and the
+  differential test fails if the model ever does, since the spec should
+  say nothing overflows.
+* Store what's outstanding, not lifetime totals. A total that only grows
+  (everything ever deposited) overflows through cycles of deposit and
+  withdrawal even when no balance is large. The vesting example's first
+  version kept one, and an independent review found it.
 * Each error has the program's code (`Error::code`): the spec's errors
   from 6000 in the order of the program's `#[error]` enum, and the
   compiler's generated checks (`rattle idl` lists them) for the rules the
@@ -150,6 +160,18 @@ step, the test checks that:
 * every account holds what the model holds;
 * the model's invariants hold.
 
+Draw amounts at the edges of what the program accepts, not only of what
+the spec names: 0, 1, all an account holds and one more, and the edges of
+a u64 (`u64::MAX`, just past half of it), with an actor holding nearly
+all of a mint whose supply is `u64::MAX`. A model and a program that agree
+on small numbers can disagree near the top.
+
+Set the slot before anything that depends on it. litesvm doesn't start at
+slot 0 (the TypeScript one starts at slot 479,520,000), so an unlock "in
+the future" at slot 10 is long past.
+`harness::warp(&mut svm, slot)` (and `warp(svm, slot)` in `tests/ts`)
+moves the clock and checks it got there.
+
 A failure prints the case's seed, the step, and every step before it:
 
 ```text
@@ -210,10 +232,13 @@ own, passed in its place (the vesting example's ATK-9). See
 
 A checklist of what goes wrong in programs like this, most of it from real
 reviews: each account's signer, owner, type and relations; squatting and
-front-running at creation; prefunding; closing; stuck funds; overflow,
-rounding and rounding-based griefing; unbounded accrual; bounded
-collections (capacity, compute, order); time; calls to other programs,
-including which token programs it takes; deploying. For each item, write where it's handled or why
+front-running at creation; prefunding; closing, rent, and accounts whose
+bounded collections fill up for good; stuck funds; overflow, lifetime
+counters and the model's aborts; rounding and rounding-based griefing;
+unbounded accrual; bounded collections (capacity, compute, order);
+external authorities (a mint's freeze authority, delegates) as trust
+assumptions; time; calls to other programs, including which token
+programs it takes; deploying. For each item, write where it's handled or why
 it doesn't apply. An item left blank is a finding.
 
 Go through it yourself first, then have someone else go through it, then

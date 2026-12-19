@@ -16,7 +16,7 @@
 mod common;
 
 use common::T;
-use model::{Ix, Model, CAP};
+use model::{Error, Ix, Model, CAP};
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 
@@ -39,9 +39,12 @@ impl Rng {
 }
 
 /// An amount: mostly at the edges, where bugs are (0, 1, the cap, just
-/// past what's held), sometimes anything.
+/// past what's held, and the edges of a u64 itself, where an unchecked
+/// sum would wrap), sometimes anything. Draw amounts as large as the
+/// program accepts: a model and a program that agree on small numbers can
+/// still disagree near u64::MAX.
 fn amount(rng: &mut Rng, held: u64) -> u64 {
-    match rng.below(8) {
+    match rng.below(10) {
         0 => 0,
         1 => 1,
         2 => CAP,
@@ -49,6 +52,8 @@ fn amount(rng: &mut Rng, held: u64) -> u64 {
         4 => CAP - held + 1,
         5 => held,
         6 => held.saturating_add(1),
+        7 => u64::MAX,
+        8 => u64::MAX / 2 + 1,
         _ => rng.next(),
     }
 }
@@ -86,10 +91,16 @@ fn case(seed: u64, steps: usize) {
     let mut history = vec![];
     for step in 0..steps {
         let (s, o, ix) = pick(&mut rng, &m, &actors);
-        let want = m.apply(actors[s].pubkey().to_bytes(), actors[o].pubkey().to_bytes(), ix).map_err(|e| Some(e.code()));
+        let model = m.apply(actors[s].pubkey().to_bytes(), actors[o].pubkey().to_bytes(), ix);
+        let want = model.map_err(|e| e.code());
         let got = run(&mut t, &actors[s], &actors[o], ix);
         history.push(format!("  {step}: signer {s} on {o}'s tally: {ix:?} -> model {want:?}, program {got:?}"));
         let fail = |why: String| panic!("seed {seed}, step {step}: {why}\n{}", history.join("\n"));
+        // The spec says nothing overflows: an abort in the model is a bug in
+        // the spec or the program, even when the program aborts too.
+        if model == Err(Error::Aborted) {
+            fail("the model overflowed, which the spec says can't happen".into());
+        }
         if got != want {
             fail("the program and the model disagree".into());
         }

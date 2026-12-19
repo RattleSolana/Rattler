@@ -20,8 +20,13 @@ the decisions the requirement left open:
 
 * **How many steps?** At most eight (R-5). The tranches live in the
   grant's account as a `List<Tranche, 8>`, so the count is the account's
-  size (368 bytes, rent paid once) and the bound on every loop. A ninth
+  size (360 bytes, rent paid once) and the bound on every loop. A ninth
   is the spec's error, `TooManyTranches`, not an abort.
+* **And when all eight are used?** The grant is finished: once no
+  tranche is Locked the grantor closes it, gets its rent and the vault's
+  back (R-9), and makes another. Grants have an id in their address, so
+  there can be another. (The first version answered neither question;
+  see [the review](#7-the-independent-review).)
 * **Due when?** At a slot (§7 says so, and what a version by time would
   change).
 * **Which tokens?** SPL Token only (R-2). Token-2022's transfer fees
@@ -29,15 +34,19 @@ the decisions the requirement left open:
   the mint's code on every payout. Writing that down made it a rule, a
   threat (ATK-9) and a test.
 * **Who can create a grant, and at what address?** Its grantor, at
-  ("grant", grantor, beneficiary, mint): the grantor is in the seeds and
-  signs, so no one can take the address first (ATK-3).
+  ("grant", grantor, beneficiary, mint, id): the grantor is in the seeds
+  and signs, so no one can take the address first (ATK-3).
+* **What does the grant store?** What's outstanding: `locked`, the
+  Locked tranches' total, at most what the vault holds. Not lifetime
+  totals, which grow with every cycle of adding and revoking (INV-2).
 * **What can the grantor take back?** Only what's still locked: a
   tranche that has unlocked is the beneficiary's, claimed or not (R-7).
   A claim and a revoke in the same slot split the tranches by `<=` and
   `>`, so none goes to both or to neither.
-* **What isn't handled?** Tokens transferred to the vault directly belong
-  to no tranche and stay there; nothing closes (§7). These went in the
-  spec rather than being found by a reviewer.
+* **Whom does a grant trust?** The mint's freeze authority, which can
+  freeze the vault: a trust assumption in §7, with a test showing it.
+* **What isn't handled?** A grant whose beneficiary never claims a due
+  tranche can't close (§7).
 
 ## 2. The model
 
@@ -51,22 +60,30 @@ AccountInUse (2015) from `#[init]`, and SPL Token's insufficient funds
 to oneself passes the same account twice, which the compiler refuses
 (DuplicateAccount, 2001); R-1 now says so.
 
-`check_invariants` checks INV-1, INV-2 and INV-5 over a state. INV-3 and
-INV-4 (a tranche keeps its amount; one that left Locked never changes
-again) are about a step, so `check_step` takes the state before and
-after.
+Every sum in the model is checked, as the program's are. An overflow is
+`Error::Aborted`, whose code is `None` as the program's abort has none,
+and the differential test fails if the model ever aborts: the spec says
+nothing overflows (INV-2).
+
+`check_invariants` checks INV-1 and INV-5 over a state. INV-3 and INV-4
+(a tranche keeps its amount; one that left Locked never changes again; a
+grant goes only by closing) are about a step, so `check_step` takes the
+state before and after.
 
 ## 3. The tests, before the program
 
 * [`program.rs`](../examples/vesting/tests/tests/program.rs): the
   spec's three examples.
 * [`differential.rs`](../examples/vesting/tests/tests/differential.rs):
-  three actors creating, funding, claiming and revoking each other's
-  grants while the slot moves on, against the model. After every step it
+  three actors creating, funding, claiming, revoking and closing each
+  other's grants, and sending tokens straight to vaults, while the slot
+  moves on, against the model. One holds nearly all of a mint whose
+  supply is u64::MAX, and amounts are drawn up to it. After every step it
   compares every grant (decoded from its bytes, tranches and all) and
   every token balance.
 * [`attacks.rs`](../examples/vesting/tests/tests/attacks.rs): ATK-1 to
-  ATK-9, one test each.
+  ATK-10, one test each, and one showing the freeze-authority trust
+  assumption.
 * [`tests/ts/program.test.ts`](../examples/vesting/tests/ts/program.test.ts):
   the same through the generated client, which decodes the tranche list
   into an array of objects.
@@ -84,7 +101,7 @@ each rule. The parts that are new in rattlec 0.4.0:
 struct Tranche { unlock_slot: u64, amount: u64, state: u8 }
 
 #[repr(C)]
-struct Grant { /* keys and totals */ tranches: List<Tranche, 8> }
+struct Grant { /* keys */ id: [u8; 8], locked: u64, decimals: u8, tranches: List<Tranche, 8> }
 ```
 
 ```rust
@@ -103,10 +120,11 @@ fn claim(a: &mut Claim) -> u64 {
 }
 ```
 
-The grant signs payouts as its address: `pay_out` sets its four seeds
-with `cpi::cpi_seed`, and `cpi::signer_for` checks they give the grant's
-own address (R-8: bytes copied to any other address can't be signed for)
-before `token::transfer_checked`.
+The grant signs payouts as its address: `grant_signer` sets its five
+seeds with `cpi::cpi_seed`, and `cpi::signer_for` checks they give the
+grant's own address (R-8: bytes copied to any other address can't be
+signed for) before `token::transfer_checked` or, at close,
+`token::close_account`; `#[close(to = grantor)]` closes the grant itself.
 
 ## 5. What the tests caught
 
@@ -131,22 +149,61 @@ the instruction needs, with small amounts, and the check passes: every
 outcome is reached in the default 24 cases, and 500 cases agree.
 
 The TypeScript test failed once too: it assumed the VM starts below slot
-10, and litesvm's TypeScript VM starts at slot 479,520,000 (the Rust
-one starts at 0). It now sets the slot first. A
+10, and litesvm's TypeScript VM starts at slot 479,520,000. Both
+harnesses now have a `warp` that moves the clock and checks it got there,
+and the tests set the slot before anything that depends on it. It now sets the slot first. A
 test that depends on where the clock starts should set it.
 
 ## 6. The review
 
 [`REVIEW.md`](../examples/vesting/REVIEW.md) is the template's checklist,
 filled in: each item ticked with where it's handled, or left open with
-why. Open: stuck funds (rent, and direct transfers to a vault, both by
-the spec's choice), and everything under Deploying, since it isn't
-deployed. That's the author's own pass; the next steps would be someone
-else's, then an audit's.
+why. Open: stuck funds (a grant whose beneficiary never claims can't
+close, by the spec's choice), and everything under Deploying, since it
+isn't deployed.
+
+## 7. The independent review
+
+Then someone else went through it. No critical, high or medium findings,
+and every attack test held; two Low and two Info:
+
+* **L-1.** The first version stored lifetime totals: `deposited`,
+  `claimed`, `revoked`. Every add raised `deposited`, and a revoke didn't
+  lower it, so adding and revoking tranches the size of a large mint's
+  supply overflowed it after a few cycles, and the instruction aborted.
+  `REVIEW.md` said the totals were bounded by the supply; the real bound
+  was eight times it. The model hadn't caught it: its `+=` wrapped in a
+  release build where the program aborted, and the differential test
+  never drew amounts that large.
+* **L-2.** One grant per grantor, beneficiary and mint, and no way to
+  close one: after eight tranches that pair was done for good, with its
+  rent locked.
+* **I-1.** The mint's freeze authority can freeze the vault, blocking
+  every payout.
+* **I-2.** A Token-2022 mint passed with SPL Token's program was refused
+  only by SPL Token, not by the program's own check.
+
+The fixes are in the example: `locked` instead of lifetime totals; an id
+in the grant's seeds and a `close`; the freeze authority named as a trust
+assumption; the mint's owner checked at `create`. With a lifetime sum put
+back into the program on purpose, the new differential test fails (seed 1,
+step 107).
+
+Each finding was a hole in the process, not only in this program, so
+the process changed too:
+
+* **The model aborts where the program does**: checked sums, and
+  `Error::Aborted`, in the `blank` template's model; its differential test
+  fails if the model aborts, and draws amounts up to u64::MAX.
+* **The review asks**: lifetime counters or outstanding amounts? Can
+  every account close and refund its rent, and what happens when a
+  bounded collection fills up for good? Which external authorities
+  (freeze, mint, delegate) does the program trust?
+* **The harness** sets the slot and checks it.
 
 ```console
 cd examples/vesting
 rattle test                          # examples, differential, attacks
 rattle test --ts                     # through the client
-rattle bench --baseline bench.json   # create ~22k CU, add ~3k, claim and revoke ~4.6k (medians)
+rattle bench --baseline bench.json   # medians: create ~22.6k CU, add ~3k, claim ~4.6k, revoke ~5.9k, close ~7.8k
 ```

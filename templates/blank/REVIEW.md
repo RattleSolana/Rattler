@@ -61,12 +61,29 @@ For every account of every instruction:
 - [ ] **Stuck funds**: every token and lamport the program takes in has a
       way out for someone entitled to it: rent of closed records, forfeited
       or leftover rewards, dust from rounding.
+- [ ] **Closing and rent**: every account the program creates can be
+      closed once it's done with, its rent refunded to whoever paid it.
+      An account at an address from fixed seeds that can't close is that
+      address used up for good: put an id in the seeds, or close it.
+- [ ] **A bounded collection that fills up for good**: when a `List` is
+      full and its entries are never removed, what happens next? The
+      account is finished (it closes, and another is made) or entries are
+      removed; never a user stuck with a full account they can't replace.
 
 ## Arithmetic
 
 - [ ] **Overflow**: every addition and multiplication is checked (Rattle's
       are, and abort) or proven bounded, including in u128; no `as`
-      narrowing that can drop bits.
+      narrowing that can drop bits. Write the bound down: "bounded by the
+      supply" is only true of what's held, not of what has passed through.
+- [ ] **Lifetime counters vs outstanding amounts**: a stored number that
+      only grows (total deposited, total claimed, a count) can overflow
+      through cycles (deposit, withdraw, deposit again) even when no
+      balance is ever large. Store what's outstanding instead, or prove
+      the counter's bound over any sequence of instructions.
+- [ ] **The model aborts where the program does**: its sums are checked,
+      an overflow is `Error::Aborted`, and the differential test draws
+      amounts near u64::MAX and near the largest supply a mint can have.
 - [ ] **Rounding**: every division rounds in the program's favour, and
       the direction is written down.
 - [ ] **Griefing by rounding**: an operation anyone can call often (an
@@ -91,11 +108,23 @@ For every account of every instruction:
       index stored elsewhere (in another account, in a client) points into
       a list that's removed from.
 
+## External authorities
+
+- [ ] **Authorities on accounts the program doesn't control**: a mint's
+      freeze authority (can freeze a vault and block payouts), mint
+      authority (can mint more), a token account's delegate or close
+      authority, Token-2022's permanent delegate. For each: refused, or
+      named in the spec as a trust assumption, with a test showing what
+      it can do.
+
 ## Time and order
 
 - [ ] **Clock**: times come from the clock sysvar, and the logic is right
       when time jumps (no blocks for hours) or doesn't move (two
-      instructions in one slot).
+      instructions in one slot). The tests set the slot (`harness::warp`,
+      which checks the clock moved) before anything that depends on it:
+      litesvm doesn't start at slot 0, so a "future" slot in a test that
+      didn't set one is long past.
 - [ ] **Ordering**: any two instructions in either order, or in one
       transaction, leave a state the spec allows.
 

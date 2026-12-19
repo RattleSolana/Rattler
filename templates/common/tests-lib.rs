@@ -6,6 +6,9 @@
 //!   sets, or target/deploy/);
 //! * `send` sends a transaction and, under `rattle bench`, records the
 //!   compute units each of the program's instructions used;
+//! * `warp` moves the clock to a slot and checks it got there, and `slot`
+//!   reads it. The VM doesn't start at slot 0: set the slot before a test
+//!   that depends on one, never assume where it starts;
 //! * `keypair` and `address` make keys that are the same on every run.
 //!   A program address's bump, so the compute units its check takes,
 //!   depends on the keys in its seeds: with keys from here, `rattle bench`
@@ -34,6 +37,25 @@ pub fn program() -> Vec<u8> {
 pub fn add_program(svm: &mut LiteSVM, id: Address) {
     svm.add_program(id, &program()).expect("load the program");
     PROGRAMS.lock().unwrap().get_or_insert_with(HashSet::new).insert(id);
+}
+
+/// The clock sysvar's address.
+pub fn clock() -> Address {
+    Address::from_str_const("SysvarC1ock11111111111111111111111111111111")
+}
+
+/// The slot the VM's clock reads: the first 8 bytes of the clock sysvar.
+pub fn slot(svm: &LiteSVM) -> u64 {
+    let c = svm.get_account(&clock()).expect("the clock sysvar");
+    u64::from_le_bytes(c.data[..8].try_into().unwrap())
+}
+
+/// Moves the clock to `slot`, and checks the program will read it there.
+/// litesvm doesn't start at slot 0, so a test of something due at a slot
+/// sets the slot first: an unlock at slot 10 is long past at the start.
+pub fn warp(svm: &mut LiteSVM, slot: u64) {
+    svm.warp_to_slot(slot);
+    assert_eq!(self::slot(svm), slot, "the clock didn't move to slot {slot}");
 }
 
 /// The upgradeable loader, which owns deployed programs.

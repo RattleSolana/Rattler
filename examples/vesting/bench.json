@@ -1,30 +1,36 @@
 {
   "instructions": {
     "add_tranche": {
-      "calls": 289,
-      "max": 2989,
-      "median": 2989,
-      "min": 2986
+      "calls": 313,
+      "max": 3013,
+      "median": 3013,
+      "min": 3010
     },
     "claim": {
-      "calls": 110,
-      "max": 25357,
-      "median": 4693,
-      "min": 4357
+      "calls": 105,
+      "max": 10573,
+      "median": 4578,
+      "min": 4367
+    },
+    "close": {
+      "calls": 107,
+      "max": 20476,
+      "median": 7759,
+      "min": 4759
     },
     "create": {
-      "calls": 118,
-      "max": 41929,
-      "median": 22429,
-      "min": 20929
+      "calls": 189,
+      "max": 36087,
+      "median": 22587,
+      "min": 21087
     },
     "revoke": {
-      "calls": 47,
-      "max": 10469,
-      "median": 4637,
-      "min": 4357
+      "calls": 69,
+      "max": 10489,
+      "median": 5923,
+      "min": 4367
     }
   },
   "program": "vesting",
-  "size": 54568
+  "size": 65656
 }

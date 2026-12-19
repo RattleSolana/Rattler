@@ -27,6 +27,17 @@ export function funded(svm: LiteSVM, sol = 10): Keypair {
   return k;
 }
 
+/**
+ * Moves the clock to `slot`, and checks it's there. litesvm doesn't start
+ * at slot 0 (this version starts at 479,520,000): a test of something due
+ * at a slot sets the slot first.
+ */
+export function warp(svm: LiteSVM, slot: bigint): void {
+  svm.warpToSlot(slot);
+  const now = svm.getClock().slot;
+  if (now !== slot) throw new Error(`the clock is at slot ${now}, not ${slot}`);
+}
+
 /** An account's lamports, owner and data, or null if there is none. */
 export function account(svm: LiteSVM, key: PublicKey): { lamports: bigint; owner: PublicKey; data: Uint8Array } | null {
   const a = svm.getAccount(address(key.toBase58()));

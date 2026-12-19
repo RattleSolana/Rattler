@@ -3,8 +3,9 @@
 Rattler's worked example: a vesting program built from a spec through the
 `blank` template's whole process. A grantor locks SPL tokens for a
 beneficiary in up to eight tranches, each released at its own slot; the
-beneficiary claims what has unlocked, and the grantor can take back what
-hasn't.
+beneficiary claims what has unlocked, the grantor can take back what
+hasn't, and a grant with nothing left locked closes, its rent back to the
+grantor.
 
 The walk-through, step by step, is
 [docs/worked-example-vesting.md](../../docs/worked-example-vesting.md).
@@ -16,7 +17,8 @@ Read the files in the order they were written:
    program against the model (`differential.rs`), and the attacks
    (`attacks.rs`); [`tests/ts/`](tests/ts), through the generated client.
 4. [`src/lib.rt`](src/lib.rt): the program.
-5. [`REVIEW.md`](REVIEW.md): the checklist, filled in.
+5. [`REVIEW.md`](REVIEW.md): the checklist, filled in, with what an
+   independent review of the first version found and what changed.
 
 It uses rattlec 0.4.0's `List<T, N>` of held structs, `for x in`, and
 the compiler's typed CPI helpers (`rattlec/token.rt`), which Rattler

@@ -17,7 +17,14 @@
   from `spec.md` through the model, the tests and the program to a
   filled-in `REVIEW.md`. It uses a `List` of held structs, `for x in`,
   and the typed helpers. [docs/worked-example-vesting.md](docs/worked-example-vesting.md)
-  walks through it; CI tests it as it tests the templates.
+  walks through it; CI tests it as it tests the templates. Revised after
+  an independent review (two Low, two Info): it stores what's
+  outstanding instead of lifetime totals that cycles could overflow,
+  grants have an id and close, the mint's freeze authority is a stated
+  trust assumption, and `create` checks the mint is SPL Token's.
+* `harness::warp` and `harness::slot` in every project's tests, and
+  `warp` in `tests/ts`: move the clock and check it got there. litesvm
+  doesn't start at slot 0.
 
 ### Changed
 
@@ -27,8 +34,13 @@
   reaches an outcome fails; the token-program attack.
 * The `blank` template: its program's header lists those features and
   how to load the helpers; its spec asks for each list's capacity; its
-  `REVIEW.md` adds bounded collections (capacity, compute, order) and
-  which token programs a program takes.
+  `REVIEW.md` adds bounded collections (capacity, compute, order), which
+  token programs a program takes, lifetime counters against outstanding
+  amounts, closing and rent (and collections that fill up for good), and
+  external authorities as trust assumptions. Its model's sums are
+  checked with an overflow as `Error::Aborted` (`Error::code` is now an
+  `Option`), and its differential test fails if the model aborts and
+  draws amounts up to `u64::MAX`.
 
 ## 0.3.0 (2026-12-19)
 

@@ -1,9 +1,14 @@
 //! The program against its reference model (model/): random sequences of
-//! creates, tranches, claims and revokes, by three actors on each other's
-//! grants, with slots moving on between them, go through both. After
-//! every step the results must match (success, or the same error code),
-//! every grant and every token balance must be what the model holds, and
-//! the model's invariants must hold.
+//! creates, tranches, claims, revokes, closes and transfers straight to a
+//! vault, by three actors on each other's grants, with slots moving on
+//! between them, go through both. After every step the results must match
+//! (success, or the same error code), every grant and every token balance
+//! must be what the model holds, and the model's invariants must hold.
+//!
+//! The amounts reach the edges of a u64: one actor holds nearly all of a
+//! mint whose supply is u64::MAX, and amounts are drawn near it, so a
+//! total that could overflow does. The model aborts where the program
+//! would; the spec says nothing can, so a model abort fails the test.
 //!
 //! A failure prints the case's seed and step, and the steps that led
 //! there; `DIFF_SEED=<seed> rattle test differential` runs just that case.
@@ -12,16 +17,19 @@
 mod common;
 
 use common::{ata, T};
-use model::{check_step, Ix, Model};
-use std::collections::BTreeMap;
+use model::{check_step, Error, GrantKey, Ix, Model};
 use solana_keypair::Keypair;
 use solana_signer::Signer;
+use std::collections::BTreeMap;
 
 /// Steps in a case.
-const STEPS: usize = 100;
+const STEPS: usize = 120;
 
-/// What each actor starts with.
-const TOKENS: u64 = 1_000_000;
+/// The grant ids the cases use.
+const IDS: u64 = 2;
+
+/// What the actors start with: the first nearly all of the supply.
+const HOLDINGS: [u64; 3] = [u64::MAX - 2_000_000, 1_000_000, 1_000_000];
 
 /// A small, seedable random number generator (splitmix64): the same seed
 /// gives the same case on every machine.
@@ -41,15 +49,18 @@ impl Rng {
     }
 }
 
-/// An amount: the edges (0, 1, all the signer holds, one more, anything),
-/// else small, so grants fill up.
+/// An amount: the edges (0, 1, all the signer holds and one more, the
+/// biggest a u64 holds, past half of it), anything, or small.
 fn amount(rng: &mut Rng, held: u64) -> u64 {
-    match rng.below(10) {
+    match rng.below(12) {
         0 => 0,
         1 => 1,
         2 => held,
-        3 => held + 1,
-        4 => rng.next(),
+        3 => held.saturating_add(1),
+        4 => u64::MAX,
+        5 => u64::MAX / 2 + 1,
+        6 => held / 2 + 1,
+        7 => rng.next(),
         _ => 1 + rng.below(1_000),
     }
 }
@@ -64,46 +75,54 @@ fn unlock(rng: &mut Rng, now: u64) -> u64 {
     }
 }
 
-/// One step: who signs, which grant (grantor, beneficiary), and what.
-/// Mostly a grant that exists, signed by the role the instruction needs;
-/// sometimes any grant and any signer, to reach the refusals.
-fn pick(rng: &mut Rng, m: &Model, keys: &[[u8; 32]]) -> (usize, usize, usize, Ix) {
+/// One step: who signs, which grant, and what. Mostly a grant that
+/// exists, signed by the role the instruction needs; sometimes any grant
+/// and any signer, to reach the refusals.
+fn pick(rng: &mut Rng, m: &Model, keys: &[[u8; 32]]) -> (usize, GrantKey, Ix) {
     let n = keys.len() as u64;
-    let any = |rng: &mut Rng| rng.below(n) as usize;
-    let index = |k: &[u8; 32]| keys.iter().position(|x| x == k).unwrap();
-    let ix = match rng.below(8) {
+    let any = |rng: &mut Rng| keys[rng.below(n) as usize];
+    let ix = match rng.below(10) {
         0 => Ix::Create,
         1..=3 => Ix::AddTranche { unlock_slot: 0, amount: 0 },
         4 | 5 => Ix::Claim,
-        _ => Ix::Revoke,
+        6 | 7 => Ix::Revoke,
+        8 => Ix::Close,
+        _ => Ix::Donate(0),
     };
-    let existing: Vec<_> = m.grants.keys().collect();
-    let (g, b) = if ix != Ix::Create && !existing.is_empty() && rng.below(5) != 0 {
+    let existing: Vec<_> = m.grants.keys().copied().collect();
+    // A transfer to a vault needs the vault: only to grants that exist.
+    let k = if !existing.is_empty() && (matches!(ix, Ix::Donate(_)) || (ix != Ix::Create && rng.below(5) != 0)) {
         // Half the time the first grant, so some grants fill up.
-        let (g, b) = if rng.below(2) == 0 { existing[0] } else { existing[rng.below(existing.len() as u64) as usize] };
-        (index(g), index(b))
+        if rng.below(2) == 0 { existing[0] } else { existing[rng.below(existing.len() as u64) as usize] }
     } else {
-        (any(rng), any(rng))
+        (any(rng), any(rng), rng.below(IDS))
     };
-    let role = if ix == Ix::Claim { b } else { g };
-    let s = if rng.below(6) == 0 { any(rng) } else { role };
+    if matches!(ix, Ix::Donate(_)) && existing.is_empty() {
+        return pick(rng, m, keys);
+    }
+    let role = if ix == Ix::Claim { k.1 } else { k.0 };
+    let signer = if rng.below(6) == 0 || matches!(ix, Ix::Donate(_)) { any(rng) } else { role };
+    let s = keys.iter().position(|x| *x == signer).unwrap();
+    let held = m.balances[&signer];
     let ix = match ix {
-        Ix::AddTranche { .. } => Ix::AddTranche { unlock_slot: unlock(rng, m.slot), amount: amount(rng, m.balances[&keys[s]]) },
+        Ix::AddTranche { .. } => Ix::AddTranche { unlock_slot: unlock(rng, m.slot), amount: amount(rng, held) },
+        Ix::Donate(_) => Ix::Donate(amount(rng, held)),
         ix => ix,
     };
     // Create's grant comes from its signer: it opens only its own.
-    let g = if ix == Ix::Create { s } else { g };
-    (s, g, b, ix)
+    let k = if ix == Ix::Create { (signer, k.1, k.2) } else { k };
+    (s, k, ix)
 }
 
 /// The same step on the program.
-fn run(t: &mut T, s: &Keypair, g: &Keypair, b: &Keypair, ix: Ix) -> common::Outcome {
-    let (g, b) = (g.pubkey(), b.pubkey());
+fn run(t: &mut T, s: &Keypair, g: &common::G, ix: Ix) -> common::Outcome {
     match ix {
-        Ix::Create => t.create(s, &b),
-        Ix::AddTranche { unlock_slot, amount } => t.add(s, &g, &b, unlock_slot, amount),
-        Ix::Claim => t.claim(s, &g, &b),
-        Ix::Revoke => t.revoke(s, &g, &b),
+        Ix::Create => t.create(s, g),
+        Ix::AddTranche { unlock_slot, amount } => t.add(s, g, unlock_slot, amount),
+        Ix::Claim => t.claim(s, g),
+        Ix::Revoke => t.revoke(s, g),
+        Ix::Close => t.close(s, g),
+        Ix::Donate(n) => t.donate(s, g, n),
     }
 }
 
@@ -113,9 +132,10 @@ type Seen = BTreeMap<String, u32>;
 fn case(seed: u64, steps: usize, seen: &mut Seen) {
     let mut rng = Rng(seed);
     let mut t = T::new();
-    let actors: Vec<Keypair> = (0..3).map(|_| t.funded(TOKENS)).collect();
+    let actors: Vec<Keypair> = HOLDINGS.iter().map(|n| t.funded(*n)).collect();
     let keys: Vec<_> = actors.iter().map(|a| a.pubkey().to_bytes()).collect();
-    let mut m = Model::new(&keys, TOKENS);
+    let addr = |k: &[u8; 32]| actors.iter().find(|a| a.pubkey().to_bytes() == *k).unwrap().pubkey();
+    let mut m = Model::new(&keys.iter().copied().zip(HOLDINGS).collect::<Vec<_>>());
     t.warp(1);
     m.slot = 1;
     let mut history = vec![];
@@ -125,14 +145,20 @@ fn case(seed: u64, steps: usize, seen: &mut Seen) {
             m.slot += rng.below(8);
             t.warp(m.slot);
         }
-        let (s, g, b, ix) = pick(&mut rng, &m, &keys);
+        let (s, k, ix) = pick(&mut rng, &m, &keys);
+        let g = (addr(&k.0), addr(&k.1), k.2);
         let before = m.clone();
-        let want = m.apply(keys[s], keys[g], keys[b], ix).map_err(|e| Some(e.code()));
-        let got = run(&mut t, &actors[s], &actors[g], &actors[b], ix);
+        let model = m.apply(keys[s], k, ix);
+        let want = model.map_err(|e| e.code());
+        let got = run(&mut t, &actors[s], &g, ix);
         let name = format!("{ix:?}");
-        *seen.entry(format!("{} -> {want:?}", name.split(' ').next().unwrap())).or_default() += 1;
-        history.push(format!("  {step} @ slot {}: {s} on {g}->{b}: {ix:?} -> model {want:?}, program {got:?}", m.slot));
+        *seen.entry(format!("{} -> {want:?}", name.split([' ', '(']).next().unwrap())).or_default() += 1;
+        let who = |x: &[u8; 32]| keys.iter().position(|y| y == x).unwrap();
+        history.push(format!("  {step} @ slot {}: {s} on grant {}->{} #{}: {ix:?} -> model {model:?}, program {got:?}", m.slot, who(&k.0), who(&k.1), k.2));
         let fail = |why: String| panic!("seed {seed}, step {step}: {why}\n{}", history.join("\n"));
+        if model == Err(Error::Aborted) {
+            fail("the model overflowed, which the spec says can't happen".into());
+        }
         if got != want {
             fail("the program and the model disagree".into());
         }
@@ -140,15 +166,16 @@ fn case(seed: u64, steps: usize, seen: &mut Seen) {
             fail(e);
         }
         for (i, a) in actors.iter().enumerate() {
-            let k = a.pubkey();
-            if t.balance(&ata(&k, &t.mint)) != m.balances[&keys[i]] {
-                fail(format!("{i}'s tokens: program {}, model {}", t.balance(&ata(&k, &t.mint)), m.balances[&keys[i]]));
+            let have = t.balance(&ata(&a.pubkey(), &t.mint));
+            if have != m.balances[&keys[i]] {
+                fail(format!("{i}'s tokens: program {have}, model {}", m.balances[&keys[i]]));
             }
-            for (j, c) in actors.iter().enumerate() {
-                let (got, want) = (t.read(&k, &c.pubkey()), m.grants.get(&(keys[i], keys[j])));
-                if got.as_ref() != want {
-                    fail(format!("grant {i}->{j}: program {got:?}, model {want:?}"));
-                }
+        }
+        for gk in before.grants.keys().chain(m.grants.keys()) {
+            let g = (addr(&gk.0), addr(&gk.1), gk.2);
+            let (got, want) = (t.read(&g), m.grants.get(gk));
+            if got.as_ref() != want {
+                fail(format!("grant {gk:?}: program {got:?}, model {want:?}"));
             }
         }
     }
@@ -173,6 +200,8 @@ fn differential_the_program_matches_the_model() {
         "AddTranche -> Ok(())",
         "Claim -> Ok(())",
         "Revoke -> Ok(())",
+        "Close -> Ok(())",
+        "Donate -> Ok(())",
         "Create -> Err(Some(2015))",
         "Create -> Err(Some(2001))",
         "AddTranche -> Err(Some(6000))",
@@ -181,9 +210,11 @@ fn differential_the_program_matches_the_model() {
         "AddTranche -> Err(Some(1))",
         "Claim -> Err(Some(6001))",
         "Claim -> Err(Some(6006))",
+        "Claim -> Err(Some(2004))",
         "Revoke -> Err(Some(6000))",
         "Revoke -> Err(Some(6007))",
-        "Claim -> Err(Some(2004))",
+        "Close -> Err(Some(6000))",
+        "Close -> Err(Some(6009))",
     ];
     for w in want {
         assert!(seen.contains_key(w), "the cases never reached {w}");

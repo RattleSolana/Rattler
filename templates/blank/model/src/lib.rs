@@ -4,10 +4,20 @@
 //! holds the program to: random instructions go through both, and their
 //! results (success, or which error) and the state after must match.
 //!
-//! Keep it obviously right rather than fast: checked arithmetic, no
-//! clever encodings, the spec's rules in the spec's order. When the spec
-//! changes, change this first, then the program, then let the test tell
-//! you whether they agree.
+//! Keep it obviously right rather than fast: no clever encodings, the
+//! spec's rules in the spec's order. Every sum is checked, as the
+//! program's are: where the program would abort on an overflow, the model
+//! returns `Error::Aborted` (which has no code, as the abort has none),
+//! never a wrapped value (`+` in a release build wraps). The differential
+//! test fails if the model ever aborts on a step the spec allows, so an
+//! overflow the spec says can't happen shows up as a failing test.
+//!
+//! A number that only ever grows (a lifetime total of deposits, a count
+//! of operations) is the one that overflows: cycles that bring a balance
+//! back down still push it up. Prefer storing what's outstanding.
+//!
+//! When the spec changes, change this first, then the program, then let
+//! the test tell you whether they agree.
 //!
 //! What's here models the example in src/lib.rt (a tally); replace it with
 //! your spec's.
@@ -50,19 +60,22 @@ pub enum Error {
     /// Changing a tally that doesn't exist: the account isn't the
     /// program's (`Account<Tally>`'s owner check).
     NotOpen,
+    /// An overflow, where the program would abort.
+    Aborted,
 }
 
 impl Error {
-    /// The program's error code for it.
-    pub fn code(self) -> u32 {
-        match self {
+    /// The program's error code for it; None for an abort, which has none.
+    pub fn code(self) -> Option<u32> {
+        Some(match self {
             Error::NotTheAdmin => 6000,
             Error::OverCap => 6001,
             Error::NotEnough => 6002,
             Error::ZeroAmount => 6003,
             Error::AlreadyOpen => 2015,
             Error::NotOpen => 2004,
-        }
+            Error::Aborted => return None,
+        })
     }
 }
 

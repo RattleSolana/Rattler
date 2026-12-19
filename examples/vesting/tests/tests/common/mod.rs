@@ -30,11 +30,14 @@ pub fn ata(owner: &Address, mint: &Address) -> Address {
     Address::find_program_address(&[owner.as_ref(), token().as_ref(), mint.as_ref()], &ata_program()).0
 }
 
-/// A Grant's size: the 8-byte discriminator, then 360 bytes.
-pub const GRANT_SIZE: usize = 8 + 360;
+/// A Grant's size: the 8-byte discriminator, then 352 bytes.
+pub const GRANT_SIZE: usize = 8 + 352;
 /// Where the tranche list starts in the account: its u32 length, then
 /// slots of 24 bytes from 8 bytes on (spec: §3).
-const TRANCHES: usize = 8 + 160;
+const TRANCHES: usize = 8 + 152;
+
+/// A grant: (grantor, beneficiary, id).
+pub type G = (Address, Address, u64);
 
 pub struct T {
     pub svm: LiteSVM,
@@ -44,7 +47,7 @@ pub struct T {
 
 /// How a transaction ended: Ok, or the error code (the program's, or SPL
 /// Token's for a token error; None for a failure that isn't one, such as
-/// a missing signature).
+/// a missing signature or an abort).
 pub type Outcome = Result<(), Option<u32>>;
 
 impl T {
@@ -90,17 +93,22 @@ impl T {
         self.svm.get_account(at).filter(|a| a.data.len() >= 72).map_or(0, |a| u64::from_le_bytes(a.data[64..72].try_into().unwrap()))
     }
 
-    /// The grant from `grantor` to `beneficiary` in the mint.
-    pub fn grant(&self, grantor: &Address, beneficiary: &Address) -> Address {
-        Address::find_program_address(&[b"grant", grantor.as_ref(), beneficiary.as_ref(), self.mint.as_ref()], &self.id).0
+    pub fn lamports(&self, at: &Address) -> u64 {
+        self.svm.get_account(at).map_or(0, |a| a.lamports)
     }
 
-    pub fn vault(&self, grantor: &Address, beneficiary: &Address) -> Address {
-        ata(&self.grant(grantor, beneficiary), &self.mint)
+    /// Grant `g`'s address: ("grant", grantor, beneficiary, mint, id).
+    pub fn grant(&self, g: &G) -> Address {
+        Address::find_program_address(&[b"grant", g.0.as_ref(), g.1.as_ref(), self.mint.as_ref(), &g.2.to_le_bytes()], &self.id).0
     }
 
+    pub fn vault(&self, g: &G) -> Address {
+        ata(&self.grant(g), &self.mint)
+    }
+
+    /// Moves the clock to `slot` (and checks it did): see harness::warp.
     pub fn warp(&mut self, slot: u64) {
-        self.svm.warp_to_slot(slot);
+        harness::warp(&mut self.svm, slot);
     }
 
     pub fn send(&mut self, ix: Instruction, signers: &[&Keypair]) -> Outcome {
@@ -116,14 +124,16 @@ impl T {
         }
     }
 
-    /// create (0): `grantor` opens a grant to `beneficiary`.
-    pub fn create_ix(&self, grantor: &Address, beneficiary: &Address) -> Instruction {
-        let grant = self.grant(grantor, beneficiary);
+    /// create (0): the grantor opens grant `g`.
+    pub fn create_ix(&self, g: &G) -> Instruction {
+        let grant = self.grant(g);
+        let mut data = vec![0];
+        data.extend_from_slice(&g.2.to_le_bytes());
         Instruction {
             program_id: self.id,
             accounts: vec![
-                AccountMeta::new(*grantor, true),
-                AccountMeta::new_readonly(*beneficiary, false),
+                AccountMeta::new(g.0, true),
+                AccountMeta::new_readonly(g.1, false),
                 AccountMeta::new_readonly(self.mint, false),
                 AccountMeta::new(grant, false),
                 AccountMeta::new(ata(&grant, &self.mint), false),
@@ -131,12 +141,12 @@ impl T {
                 AccountMeta::new_readonly(ata_program(), false),
                 AccountMeta::new_readonly(system(), false),
             ],
-            data: vec![0],
+            data,
         }
     }
 
     /// add_tranche (1), signed by `signer` from its own account.
-    pub fn add_ix(&self, signer: &Address, grantor: &Address, beneficiary: &Address, unlock_slot: u64, amount: u64) -> Instruction {
+    pub fn add_ix(&self, signer: &Address, g: &G, unlock_slot: u64, amount: u64) -> Instruction {
         let mut data = vec![1];
         data.extend_from_slice(&unlock_slot.to_le_bytes());
         data.extend_from_slice(&amount.to_le_bytes());
@@ -144,25 +154,28 @@ impl T {
             program_id: self.id,
             accounts: vec![
                 AccountMeta::new_readonly(*signer, true),
-                AccountMeta::new(self.grant(grantor, beneficiary), false),
+                AccountMeta::new(self.grant(g), false),
                 AccountMeta::new_readonly(self.mint, false),
                 AccountMeta::new(ata(signer, &self.mint), false),
-                AccountMeta::new(self.vault(grantor, beneficiary), false),
+                AccountMeta::new(self.vault(g), false),
                 AccountMeta::new_readonly(token(), false),
             ],
             data,
         }
     }
 
-    /// claim (2) or revoke (3), signed by `signer`, paid to its own account.
-    pub fn pay_ix(&self, tag: u8, signer: &Address, grantor: &Address, beneficiary: &Address) -> Instruction {
+    /// claim (2), revoke (3) or close (4), signed by `signer`, paid to its
+    /// own account.
+    pub fn pay_ix(&self, tag: u8, signer: &Address, g: &G) -> Instruction {
+        // close takes the grantor writable, for the rent.
+        let signer_meta = if tag == 4 { AccountMeta::new(*signer, true) } else { AccountMeta::new_readonly(*signer, true) };
         Instruction {
             program_id: self.id,
             accounts: vec![
-                AccountMeta::new_readonly(*signer, true),
-                AccountMeta::new(self.grant(grantor, beneficiary), false),
+                signer_meta,
+                AccountMeta::new(self.grant(g), false),
                 AccountMeta::new_readonly(self.mint, false),
-                AccountMeta::new(self.vault(grantor, beneficiary), false),
+                AccountMeta::new(self.vault(g), false),
                 AccountMeta::new(ata(signer, &self.mint), false),
                 AccountMeta::new_readonly(token(), false),
             ],
@@ -170,33 +183,56 @@ impl T {
         }
     }
 
-    pub fn create(&mut self, grantor: &Keypair, beneficiary: &Address) -> Outcome {
-        let ix = self.create_ix(&grantor.pubkey(), beneficiary);
+    pub fn create(&mut self, grantor: &Keypair, g: &G) -> Outcome {
+        let ix = self.create_ix(g);
         self.send(ix, &[grantor])
     }
 
-    pub fn add(&mut self, signer: &Keypair, grantor: &Address, beneficiary: &Address, unlock_slot: u64, amount: u64) -> Outcome {
-        let ix = self.add_ix(&signer.pubkey(), grantor, beneficiary, unlock_slot, amount);
+    pub fn add(&mut self, signer: &Keypair, g: &G, unlock_slot: u64, amount: u64) -> Outcome {
+        let ix = self.add_ix(&signer.pubkey(), g, unlock_slot, amount);
         self.send(ix, &[signer])
     }
 
-    pub fn claim(&mut self, signer: &Keypair, grantor: &Address, beneficiary: &Address) -> Outcome {
-        let ix = self.pay_ix(2, &signer.pubkey(), grantor, beneficiary);
+    pub fn claim(&mut self, signer: &Keypair, g: &G) -> Outcome {
+        let ix = self.pay_ix(2, &signer.pubkey(), g);
         self.send(ix, &[signer])
     }
 
-    pub fn revoke(&mut self, signer: &Keypair, grantor: &Address, beneficiary: &Address) -> Outcome {
-        let ix = self.pay_ix(3, &signer.pubkey(), grantor, beneficiary);
+    pub fn revoke(&mut self, signer: &Keypair, g: &G) -> Outcome {
+        let ix = self.pay_ix(3, &signer.pubkey(), g);
         self.send(ix, &[signer])
     }
 
-    /// The grant as the model holds it, or None if it doesn't exist. The
+    pub fn close(&mut self, signer: &Keypair, g: &G) -> Outcome {
+        let ix = self.pay_ix(4, &signer.pubkey(), g);
+        self.send(ix, &[signer])
+    }
+
+    /// An SPL Token transfer of `amount` from `signer`'s account straight
+    /// to grant `g`'s vault, past the program.
+    pub fn donate(&mut self, signer: &Keypair, g: &G, amount: u64) -> Outcome {
+        let mut data = vec![3];
+        data.extend_from_slice(&amount.to_le_bytes());
+        let ix = Instruction {
+            program_id: token(),
+            accounts: vec![
+                AccountMeta::new(ata(&signer.pubkey(), &self.mint), false),
+                AccountMeta::new(self.vault(g), false),
+                AccountMeta::new_readonly(signer.pubkey(), true),
+            ],
+            data,
+        };
+        self.send(ix, &[signer])
+    }
+
+    /// Grant `g` as the model holds it, or None if it doesn't exist. The
     /// account: discriminator, grantor, beneficiary, mint, vault (32 each),
-    /// deposited, claimed, revoked (u64), decimals, then the tranches.
-    pub fn read(&self, grantor: &Address, beneficiary: &Address) -> Option<model::Grant> {
-        let a = self.svm.get_account(&self.grant(grantor, beneficiary)).filter(|a| a.owner == self.id && a.data.len() == GRANT_SIZE)?;
+    /// id (8), locked (u64), decimals, then the tranches.
+    pub fn read(&self, g: &G) -> Option<model::Grant> {
+        let a = self.svm.get_account(&self.grant(g)).filter(|a| a.owner == self.id && a.data.len() == GRANT_SIZE)?;
         let d = &a.data;
         let u64_at = |o: usize| u64::from_le_bytes(d[o..o + 8].try_into().unwrap());
+        assert_eq!(u64_at(8 + 128), g.2, "the grant's id");
         let len = u32::from_le_bytes(d[TRANCHES..TRANCHES + 4].try_into().unwrap()) as usize;
         let tranches = (0..len)
             .map(|i| {
@@ -210,6 +246,6 @@ impl T {
                 model::Tranche { unlock_slot: u64_at(o), amount: u64_at(o + 8), state }
             })
             .collect();
-        Some(model::Grant { tranches, deposited: u64_at(8 + 128), claimed: u64_at(8 + 136), revoked: u64_at(8 + 144), vault: self.balance(&self.vault(grantor, beneficiary)) })
+        Some(model::Grant { tranches, locked: u64_at(8 + 136), vault: self.balance(&self.vault(g)) })
     }
 }
