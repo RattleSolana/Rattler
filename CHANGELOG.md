@@ -37,6 +37,13 @@
   marks which lengths are recorded; the first call records them all, and
   the account it returns too. (The templates read their accounts before
   creating any, so weren't affected.) From the same review.
+* `multisig` template: a proposal's rent was locked in it for good. Now
+  its proposer can `cancel` it before it's executed, and anyone can
+  `close` an executed one; either way the rent goes back to the proposer,
+  and the proposal can't be used again, even in the same transaction.
+  What a production multisig also needs (expiry, owner changes that
+  invalidate pending proposals, a timelock) is listed in the template.
+  From the same review.
 
 ### Fixed
 

@@ -18,6 +18,13 @@
 //!   2  approve()                 [owner s, multisig, proposal w]
 //!   3  execute()                 [executor s, multisig, proposal w, vault @("vault", multisig)]
 //!                                 then the program and the call's accounts, as proposed
+//!   4  cancel()                  [proposer sw, multisig, proposal w]
+//!                                 the proposer withdraws a proposal not yet executed
+//!   5  close()                   [proposer w, multisig, proposal w]
+//!                                 anyone closes an executed proposal
+//!
+//! Cancelling or closing a proposal gives its rent back to its proposer,
+//! who paid it, and leaves its address unusable: indexes only go up.
 //!
 //! The program and the call's accounts follow the declared accounts, where
 //! an account may appear again (the vault, or the system program, say).
@@ -28,6 +35,12 @@
 //! call: an account passed as a signer to `propose` isn't recorded as one.
 //! The owners and threshold are fixed at creation, and a proposal can't
 //! call this program.
+//!
+//! Not in this template (a real multisig needs them): proposals that
+//! expire; changing owners or the threshold, which must then invalidate
+//! every pending proposal (approvals by removed owners would still count),
+//! for example by storing a version in the multisig and in each proposal;
+//! a timelock between approval and execution.
 
 use sol::*;
 
@@ -110,6 +123,11 @@ enum MultisigError {
     WrongProgram,
     /// The accounts after the declared ones aren't the proposal's, in order.
     WrongAccounts,
+    /// Only the proposal's proposer may cancel it, and its rent goes back
+    /// to them.
+    NotTheProposer,
+    /// Only an executed proposal can be closed.
+    NotExecuted,
 }
 
 /// The index of the owner whose key is at `key`, or MAX_OWNERS.
@@ -361,4 +379,66 @@ fn execute(a: &Execute) -> u64 {
     pda::seed(1, a.multisig_info.key.as_ptr(), 32);
     pda::with_bump(2, a.vault_bump as u8);
     call(p.program.as_ptr(), n, p.data_len, n + 1, 3)
+}
+
+/// Ends a proposal: its rent to `proposer`, and its discriminator zeroed,
+/// so nothing later in the same transaction can use it as a Proposal
+/// before the runtime removes the empty account.
+fn end_proposal(proposal: &mut Account, proposer: &mut Account) {
+    store_u64(data(proposal), 0);
+    move_lamports(proposal, proposer, proposal.lamports);
+}
+
+#[accounts]
+struct Cancel {
+    #[signer]
+    #[writable]
+    proposer: Account,
+    multisig: Account<Multisig>,
+    #[writable]
+    proposal: Account<Proposal>,
+}
+
+/// Withdraws a proposal that hasn't been executed; only its proposer may.
+#[instruction(4)]
+fn cancel(a: &Cancel) -> u64 {
+    let p = a.proposal;
+    if !key_eq(p.multisig.as_ptr(), a.multisig_info.key.as_ptr()) {
+        return MultisigError::NotThisMultisig;
+    }
+    if !key_eq(p.proposer.as_ptr(), a.proposer.key.as_ptr()) {
+        return MultisigError::NotTheProposer;
+    }
+    if p.executed {
+        return MultisigError::AlreadyExecuted;
+    }
+    end_proposal(adopt(a.proposal_info as u64), adopt(a.proposer as u64));
+    0
+}
+
+#[accounts]
+struct Close {
+    /// The proposal's proposer, who gets its rent back.
+    #[writable]
+    proposer: Account,
+    multisig: Account<Multisig>,
+    #[writable]
+    proposal: Account<Proposal>,
+}
+
+/// Closes an executed proposal, its rent back to its proposer; anyone may.
+#[instruction(5)]
+fn close(a: &Close) -> u64 {
+    let p = a.proposal;
+    if !key_eq(p.multisig.as_ptr(), a.multisig_info.key.as_ptr()) {
+        return MultisigError::NotThisMultisig;
+    }
+    if !key_eq(p.proposer.as_ptr(), a.proposer.key.as_ptr()) {
+        return MultisigError::NotTheProposer;
+    }
+    if !p.executed {
+        return MultisigError::NotExecuted;
+    }
+    end_proposal(adopt(a.proposal_info as u64), adopt(a.proposer as u64));
+    0
 }

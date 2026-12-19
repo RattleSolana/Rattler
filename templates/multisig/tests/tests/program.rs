@@ -315,3 +315,88 @@ fn attack_prefund_the_next_proposals_address() {
     t.create(&creator, 4, 1, &[creator.pubkey()]).unwrap();
     assert_eq!(t.svm.get_account(&theirs).unwrap().owner, t.id);
 }
+
+impl T {
+    fn end_ix(&self, tag: u8, proposer: Address, signer: bool, proposal: Address) -> Instruction {
+        let accounts = vec![
+            if signer { AccountMeta::new(proposer, true) } else { AccountMeta::new(proposer, false) },
+            AccountMeta::new_readonly(self.multisig, false),
+            AccountMeta::new(proposal, false),
+        ];
+        Instruction { program_id: self.id, accounts, data: vec![tag] }
+    }
+
+    fn cancel(&mut self, who: usize, index: u64) -> Result<(), String> {
+        let w = self.owners[who].insecure_clone();
+        let ix = self.end_ix(4, w.pubkey(), true, self.proposal(&self.multisig, index));
+        self.send(ix.data, ix.accounts, &w)
+    }
+
+    /// Anyone (here a stranger) closes proposal `index`, its rent to `to`.
+    fn close(&mut self, to: Address, index: u64) -> Result<(), String> {
+        let stranger = harness::keypair();
+        self.svm.airdrop(&stranger.pubkey(), SOL).unwrap();
+        let ix = self.end_ix(5, to, false, self.proposal(&self.multisig, index));
+        self.send(ix.data, ix.accounts, &stranger)
+    }
+}
+
+#[test]
+fn the_proposer_cancels_and_gets_the_rent_back() {
+    let mut t = T::new(3, 2);
+    let proposer = t.owners[0].pubkey();
+    let before = t.lamports(&proposer);
+    t.propose(0, 0).unwrap();
+    let rent = t.lamports(&t.proposal(&t.multisig, 0));
+    let err = t.cancel(1, 0).unwrap_err();
+    assert!(err.contains("error: NotTheProposer"), "{err}");
+    t.cancel(0, 0).unwrap();
+    assert_eq!(t.lamports(&t.proposal(&t.multisig, 0)), 0);
+    assert_eq!(t.lamports(&proposer), before - 2 * 5000, "rent back; two fees paid");
+    assert!(rent > 0);
+    // Gone: it can't be approved or executed, and the next index is 1.
+    assert!(t.approve(1, 0).is_err());
+    assert!(t.execute(0).is_err());
+    t.propose(0, 1).unwrap();
+}
+
+#[test]
+fn anyone_closes_an_executed_proposal_for_the_proposer() {
+    let mut t = T::new(2, 1);
+    let proposer = t.owners[0].pubkey();
+    t.propose(0, 0).unwrap();
+    let err = t.close(proposer, 0).unwrap_err();
+    assert!(err.contains("error: NotExecuted"), "{err}");
+    t.execute(0).unwrap();
+    let err = t.cancel(0, 0).unwrap_err();
+    assert!(err.contains("error: AlreadyExecuted"), "{err}");
+    // The rent goes to the proposer, not to whoever closes it.
+    let thief = harness::address();
+    let err = t.close(thief, 0).unwrap_err();
+    assert!(err.contains("error: NotTheProposer"), "{err}");
+    let before = t.lamports(&proposer);
+    let rent = t.lamports(&t.proposal(&t.multisig, 0));
+    t.close(proposer, 0).unwrap();
+    assert_eq!(t.lamports(&proposer), before + rent);
+}
+
+/// Cancelled, then used again in the same transaction, before the runtime
+/// removes it: its type is gone with its discriminator.
+#[test]
+fn attack_use_a_cancelled_proposal_in_the_same_transaction() {
+    let mut t = T::new(3, 2);
+    t.propose(0, 0).unwrap();
+    let p = t.proposal(&t.multisig, 0);
+    let (o0, o1) = (t.owners[0].insecure_clone(), t.owners[1].insecure_clone());
+    let cancel = t.end_ix(4, o0.pubkey(), true, p);
+    let approve = Instruction {
+        program_id: t.id,
+        accounts: vec![AccountMeta::new_readonly(o1.pubkey(), true), AccountMeta::new_readonly(t.multisig, false), AccountMeta::new(p, false)],
+        data: vec![2],
+    };
+    t.svm.expire_blockhash();
+    let tx = Transaction::new(&[&o0, &o1], Message::new(&[cancel, approve], Some(&o0.pubkey())), t.svm.latest_blockhash());
+    let err = harness::send(&mut t.svm, tx).unwrap_err();
+    let logs = err.meta.logs.join("\n");
+    assert!(format!("{:?}", err.err).contains("InstructionError(1, Custom(2007))"), "{:?}\n{logs}", err.err);
+}
