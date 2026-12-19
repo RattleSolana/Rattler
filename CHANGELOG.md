@@ -1,9 +1,44 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-19)
 
-On Rattle-Svm 201c5d2 (not to be released on: see its security fixes).
+On Rattle-Svm f2dd7c5.
 
+### Security
+
+* **v0.1.0's generated `Account<T>` checks don't distinguish account types
+  of the same size: upgrade to v0.1.1.** In v0.1.0 (Rattle-Svm 96d7187) an
+  `Account<T>` was checked for its owner and size only, so in a program
+  with two account types of one size, an account of one type passed as
+  the other. Every `Account<T>` now starts with its type's 8-byte
+  discriminator, which the generated checks compare (2007
+  `WrongDiscriminator`). The v0.1.0 templates each have one type of
+  account their program owns, so they aren't open to this; programs with
+  more than one are, until rebuilt with v0.1.1. **Account layouts move 8
+  bytes**: accounts made by a v0.1.0 program aren't readable by its v0.1.1
+  build without migrating them.
+* The compiler's declared token checks, new since v0.1.0, are fixed before
+  any release uses them: `#[mint]` refuses token accounts (2011
+  `WrongAccountType`), `#[token]` refuses Token-2022 mints padded to a
+  token account's size and frozen or uninitialized accounts, `#[seeds]`
+  takes at most 15 seeds, and `#[error]` codes stay clear of the
+  generated checks'.
+* Every template tests these: a token account passed as a mint, a
+  Token-2022 mint with extensions passed as a token account, and an
+  account of another type passed as an `Account<T>`.
+
+### Changes
+
+* Standard library: `set_discriminator(a, "account:T")` makes an account
+  the program just created an `Account<T>`; `typed_data(a)` is where its
+  `T` starts. (An account created before the instruction can be declared
+  `#[init]` instead.)
+* The escrow's address is declared, `#[seeds("escrow", maker, args.id)]`,
+  from its instruction's argument; its hand check is gone.
+* Clients: errors carry the messages from the program's doc comments
+  (`errorFor`, `explainError`); `<TYPE>_DISCRIMINATOR` for each account
+  type, whose decoder checks it and reads the fields after it;
+  `find<Account>Address` takes argument seeds too.
 * Templates declare their program addresses (`#[seeds]`), mints and token
   accounts, and type addresses as `Pubkey`: the token template's hand
   checks are all gone, and the vault's address check is the compiler's.
