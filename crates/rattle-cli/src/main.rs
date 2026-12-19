@@ -9,6 +9,8 @@ mod compile;
 mod deploy;
 mod new;
 mod project;
+mod style;
+mod tools;
 mod verify;
 
 use std::process::ExitCode;
@@ -29,11 +31,19 @@ COMMANDS:
            [--program-keypair <file>]
                     Deploy, or upgrade if the program exists. Mainnet needs
                     --i-know-this-is-mainnet
+    upgrade --cluster <...> --keypair <payer.json>
+                    Like deploy, but only for a program already deployed
     verify <program-id> --cluster <devnet|testnet|localnet|URL> [--so <file>]
                     Download the deployed program and compare it byte for
                     byte with the project built from source (or a .so file)
     client [--idl <file>] [--out <file>]
                     Generate a TypeScript client from the IDL
+    idl [--out <file>]
+                    Build, then print the program's IDL (or write it)
+    keys            Show the program's id
+    clean [--all]   Remove build output (keeps the program keypair);
+                    --all also removes the tests' build folder
+    doctor          Check the tools rattle uses
     help            Show this
 
 Run commands inside a project (a folder with Rattle.toml, or below one).
@@ -68,14 +78,60 @@ fn run() -> ExitCode {
         Some("deploy") => deploy::run(&args[1..]),
         Some("verify") => verify::run(&args[1..]),
         Some("client") => client::run(&args[1..]),
-        Some(other) => Err(format!("unknown command `{other}`; `rattle help` lists them")),
+        Some("upgrade") => deploy::upgrade(&args[1..]),
+        Some("idl") => tools::idl(&args[1..]),
+        Some("keys") => tools::keys(&args[1..]),
+        Some("clean") => tools::clean(&args[1..]),
+        Some("doctor") => tools::doctor(&args[1..]),
+        Some(other) => Err(match closest(other) {
+            Some(c) => format!("unknown command `{other}`; did you mean `rattle {c}`?"),
+            None => format!("unknown command `{other}`; `rattle help` lists them"),
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("rattle: {e}");
+            eprintln!("{} {e}", style::error("rattle:"));
             ExitCode::FAILURE
         }
+    }
+}
+
+const COMMANDS: [&str; 12] = ["new", "build", "test", "deploy", "upgrade", "verify", "client", "idl", "keys", "clean", "doctor", "help"];
+
+/// The command closest to a mistyped one, if it's close enough to be a typo.
+fn closest(typed: &str) -> Option<&'static str> {
+    // Edit distance, counting a swap of two neighbouring letters as one.
+    let dist = |a: &str, b: &str| {
+        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+        let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+        for (i, row) in d.iter_mut().enumerate() {
+            row[0] = i;
+        }
+        for j in 0..=b.len() {
+            d[0][j] = j;
+        }
+        for i in 1..=a.len() {
+            for j in 1..=b.len() {
+                d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]));
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        d[a.len()][b.len()]
+    };
+    COMMANDS.iter().map(|c| (dist(typed, c), *c)).filter(|(d, c)| *d <= (c.len() / 3).max(1)).min().map(|(_, c)| c)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn suggests_commands() {
+        assert_eq!(super::closest("biuld"), Some("build"));
+        assert_eq!(super::closest("depoly"), Some("deploy"));
+        assert_eq!(super::closest("tset"), Some("test"));
+        assert_eq!(super::closest("frobnicate"), None);
     }
 }
 

@@ -52,11 +52,23 @@ fn send(rpc: &RpcClient, ixs: &[Instruction], payer: &Keypair, signers: &[&Keypa
     rpc.send_and_confirm_transaction(&tx).map(|s| s.to_string()).map_err(|e| format!("transaction failed: {e}"))
 }
 
+/// `rattle deploy`: deploys, or upgrades the program if it exists.
 pub fn run(args: &[String]) -> Result<(), String> {
+    deploy(args, false)
+}
+
+/// `rattle upgrade`: like deploy, but only for a program already deployed,
+/// so a mistyped cluster or keypair can't create a new program by accident.
+pub fn upgrade(args: &[String]) -> Result<(), String> {
+    deploy(args, true)
+}
+
+fn deploy(args: &[String], upgrade_only: bool) -> Result<(), String> {
+    let command = if upgrade_only { "upgrade" } else { "deploy" };
     let o = Opts::parse(args, &["cluster", "keypair", "program-keypair"], &["i-know-this-is-mainnet"])?;
-    let cluster = o.get("cluster").ok_or("`rattle deploy` needs --cluster (devnet, testnet, localnet or a URL)")?;
+    let cluster = o.get("cluster").ok_or(format!("`rattle {command}` needs --cluster (devnet, testnet, localnet or a URL)"))?;
     let url = cluster_url(cluster, o.has("i-know-this-is-mainnet"))?;
-    let payer_path = o.get("keypair").ok_or("`rattle deploy` needs --keypair <payer.json>, the account that pays")?;
+    let payer_path = o.get("keypair").ok_or(format!("`rattle {command}` needs --keypair <payer.json>, the account that pays"))?;
     let payer = read_keypair(Path::new(payer_path))?;
     let project = crate::compile::run(&["--quiet".to_string()])?;
     let program_kp = match o.get("program-keypair") {
@@ -67,6 +79,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let rpc = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
     let id = program_kp.pubkey();
     let exists = rpc.get_account(&id).is_ok();
+    if upgrade_only && !exists {
+        return Err(format!("{id} isn't deployed on {cluster}; `rattle deploy` deploys it the first time"));
+    }
 
     // Write the program into a fresh buffer.
     let buffer = Keypair::new();

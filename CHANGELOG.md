@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* `rattle upgrade` (deploy, but only over a program already deployed),
+  `rattle idl`, `rattle keys`, `rattle clean` (keeps the program keypair)
+  and `rattle doctor`. A mistyped command gets a suggestion, and errors and
+  `doctor` use colour in a terminal (not with NO_COLOR).
+
 * Compiler pinned to Rattle-Svm `96d7187` (enums and `match`, `#[error]`
   enums, `for` loops, array fields). The counter template's error is an
   `#[error]` enum, so its name is in the IDL and the log.

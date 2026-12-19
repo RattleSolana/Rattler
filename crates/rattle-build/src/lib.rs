@@ -62,3 +62,15 @@ pub fn declared_idl(source: &Path, name: &str) -> Result<String, String> {
     let (root_name, src) = root(source)?;
     rattle_svm::idl_files(&root_name, &src, &mut reader(source), name).map_err(|e| render(&root_name, e))
 }
+
+/// The compiler this build of Rattler uses: the Rattle-Svm commit the
+/// workspace pins, shortened.
+pub fn compiler_version() -> String {
+    const MANIFEST: &str = include_str!("../../../Cargo.toml");
+    MANIFEST
+        .lines()
+        .find(|l| l.trim_start().starts_with("rattle-svm"))
+        .and_then(|l| l.split("rev = \"").nth(1))
+        .map(|r| r.chars().take(7).collect())
+        .unwrap_or_else(|| "unknown".into())
+}
