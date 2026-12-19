@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-19)
+
+On Rattle-Svm 0.3.0 (c19be20).
+
+**Projects made from an earlier template keep its bugs**: `rattle new`
+copies a template into the project, and upgrading `rattle` doesn't
+change it. The Security entries below say what to change; each
+template's tests in this release show the attacks.
 
 ### Security
 

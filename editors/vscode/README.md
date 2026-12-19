@@ -30,7 +30,7 @@ The extension is not on a marketplace. Each
 VSIX...**, or:
 
 ```sh
-code --install-extension rattle-0.1.2.vsix
+code --install-extension rattle-0.2.0.vsix
 ```
 
 ## Developing
