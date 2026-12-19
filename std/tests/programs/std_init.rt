@@ -1,0 +1,44 @@
+#![dialect(Rust)]
+//! The standard library beside the compiler's generated loading: an
+//! account `#[init(payer)]` creates (empty when the program started, then
+//! grown before the handler runs), then the accounts after it.
+
+use sol::*;
+
+mod rattle;
+use rattle::accounts::*;
+
+#[repr(C)]
+struct Thing {
+    value: u64,
+}
+
+#[accounts]
+struct Make {
+    #[signer]
+    #[writable]
+    payer: Account,
+    #[seeds("thing", payer)]
+    #[writable]
+    #[init(payer = payer)]
+    thing: Account<Thing>,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Logs the key and data length of the account after the declared ones,
+/// found with nth_account, before and after adopting the created account;
+/// then the instruction data's first byte, found with instruction_data.
+#[instruction(0)]
+fn make(a: &mut Make) -> u64 {
+    let after = nth_account(3);
+    log_pubkey(key(after));
+    log_u64(after.data_len, after.original_data_len as u64, 0, 0, 0);
+    let thing = adopt(a.thing_info as u64);
+    log_u64(thing.data_len, thing.original_data_len as u64, 0, 0, 0);
+    let again = nth_account(3);
+    log_pubkey(key(again));
+    log_u64(load_u8(instruction_data()) as u64, account_count(), 0, 0, 0);
+    a.thing.value = 7;
+    0
+}

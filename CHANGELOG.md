@@ -4,6 +4,14 @@
 
 ### Security
 
+* Standard library: `nth_account`, `instruction_data` and `adopt` misread
+  every account after one that `#[init]` created in the same
+  instruction. The compiler's loading records each account's starting
+  data length (0 for an empty one) before `#[init]` grows it; the library
+  took a recorded 0 for "not recorded" and used the grown length. It now
+  keeps the lengths the compiler recorded, when the compiler's loading
+  ran (which it reads from the compiler's walk table). From an
+  independent re-check.
 * `token` template: `create` made its caller the admin, once, so anyone
   could call it between the deploy and the deployer's own call and own
   the token (front-running). It takes the program and its program-data

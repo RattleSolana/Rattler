@@ -548,3 +548,40 @@ fn the_tests_sha256_is_right() {
     // SHA-256("abc"), from the standard.
     assert_eq!(sha256(b"abc")[..4], [0xba, 0x78, 0x16, 0xbf]);
 }
+
+/// std/tests/programs/std_init.rt: the standard library beside the
+/// compiler's generated loading.
+fn init_program() -> Vec<u8> {
+    let path = format!("{}/programs/std_init.rt", env!("CARGO_MANIFEST_DIR"));
+    rattle_build::compile(std::path::Path::new(&path)).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// `#[init(payer)]` grows an account that was empty when the program
+/// started before the handler runs. The input keeps its starting layout,
+/// which the compiler recorded (0 for that account); the library read
+/// the recorded 0 as "not recorded" and took the grown length, so every
+/// account after it was misread: nth_account(3) aborted, or found
+/// garbage.
+#[test]
+fn nth_account_after_an_account_init_created() {
+    let mut svm = LiteSVM::new().with_mainnet_features();
+    let id = Address::new_unique();
+    svm.add_program(id, &init_program()).unwrap();
+    let payer = Keypair::new();
+    svm.airdrop(&payer.pubkey(), 10_000_000_000).unwrap();
+    let p = payer.pubkey();
+    let thing = Address::find_program_address(&[b"thing", p.as_ref()], &id).0;
+    let marker = Address::new_unique();
+    svm.set_account(marker, Account { lamports: 1_000_000_000, data: vec![1; 100], owner: id, executable: false, rent_epoch: 0 }).unwrap();
+    let metas = vec![AccountMeta::new(p, true), AccountMeta::new(thing, false), AccountMeta::new_readonly(system(), false), AccountMeta::new_readonly(marker, false)];
+    let ix = Instruction { program_id: id, accounts: metas, data: vec![0] };
+    let tx = Transaction::new(&[&payer], Message::new(&[ix], Some(&p)), svm.latest_blockhash());
+    let logs = svm.send_transaction(tx).map(|m| m.logs).unwrap_or_else(|e| panic!("{:?} {:#?}", e.err, e.meta.logs));
+    let want = format!("Program log: {marker}");
+    let keys: Vec<&String> = logs.iter().filter(|l| l.starts_with("Program log: ") && !l.contains(", ")).collect();
+    assert_eq!(keys, vec![&want, &want], "{logs:#?}");
+    assert!(has(&logs, &logged([100, 100, 0, 0, 0])), "the marker's lengths: {logs:#?}");
+    assert!(has(&logs, &logged([16, 0, 0, 0, 0])), "the created account: grown to 16, recorded as 0: {logs:#?}");
+    assert!(has(&logs, &logged([0, 4, 0, 0, 0])), "instruction data and count: {logs:#?}");
+    assert_eq!(u64::from_le_bytes(svm.get_account(&thing).unwrap().data[8..16].try_into().unwrap()), 7);
+}

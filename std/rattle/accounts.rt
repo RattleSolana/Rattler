@@ -49,7 +49,7 @@ pub const GROWTH_ROOM: u64 = 10240;
 /// resize one.
 pub fn adopt(header: u64) -> &mut Account {
     let a = Account::at(header);
-    if a.original_data_len == 0 {
+    if a.original_data_len == 0 && !compiler_walked() {
         a.original_data_len = a.data_len as u32;
     }
     a
@@ -122,6 +122,21 @@ pub fn account_count() -> u64 {
 /// zeroed, and nothing else uses these 32 bytes.
 const RECORDED: u64 = 0x3_0000_0570;
 
+/// Where the compiler's generated loading (`#[accounts]`, `#[instruction]`)
+/// leaves the address of the instruction data's length, once its walk has
+/// recorded every account's starting data length in its header: the
+/// second word of its walk table (Rattle-Svm 0.3.0: `WALK_TABLE` + 8). The
+/// heap starts zeroed, so it reads 0 in a program without that loading.
+const COMPILER_WALK: u64 = 0x3_0000_7df8;
+
+/// Whether the compiler's generated code walked the input before the
+/// handler ran. Then every header holds the account's length as the
+/// program started, including a 0 for one that was empty and that
+/// `#[init]` has grown since: kept, never replaced by its new length.
+fn compiler_walked() -> bool {
+    load_u64(COMPILER_WALK) != 0
+}
+
 fn mark_recorded(index: u64) {
     if index < 256 {
         let byte = RECORDED + index / 8;
@@ -143,6 +158,7 @@ fn walk_to(index: u64) -> u64 {
         log("rattle::accounts: more than 256 accounts");
         abort();
     }
+    let walked = compiler_walked();
     let mut at = INPUT + 8;
     let mut found = 0;
     let mut i: u64 = 0;
@@ -152,7 +168,7 @@ fn walk_to(index: u64) -> u64 {
         }
         if load_u8(at) == 0xff {
             let a = Account::at(at);
-            if !is_recorded(i) {
+            if !walked && !is_recorded(i) {
                 if a.original_data_len == 0 {
                     a.original_data_len = a.data_len as u32;
                 }
