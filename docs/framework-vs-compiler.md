@@ -2,7 +2,7 @@
 
 Rattle is two projects.
 
-**[Rattle-Svm](https://github.com/RattleSolana/Rattle-Svm)** is the
+**[Rattle-Svm](https://github.com/RattleSolana/rattlec)** is the
 compiler: Rattle source in, an sBPF program out. It owns the language:
 syntax, types, checked arithmetic, structs and modules, what's an error,
 and everything that must be decided while compiling, such as

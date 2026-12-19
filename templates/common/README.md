@@ -1,6 +1,6 @@
 # {{name}}
 
-A Solana program written in [Rattle](https://github.com/RattleSolana/Rattle-Svm),
+A Solana program written in [Rattle](https://github.com/RattleSolana/rattlec),
 made with [Rattler](https://github.com/RattleSolana/Rattler) from the
 `{{template}}` template.
 

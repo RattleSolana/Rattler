@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+* The compiler's repository is now
+  [RattleSolana/rattlec](https://github.com/RattleSolana/rattlec) (the old
+  address redirects): the dependency, the lockfiles and the docs point
+  there. Same commit, same `rattle-svm` crate.
+
 ## 0.2.0 (2026-12-19)
 
 On Rattle-Svm 0.3.0 (c19be20).

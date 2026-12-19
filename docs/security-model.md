@@ -2,7 +2,7 @@
 
 What the checks the compiler generates from `#[accounts]` promise, and
 what they leave to you. The language reference,
-[Rattle-Svm's docs/LANGUAGE.md](https://github.com/RattleSolana/Rattle-Svm/blob/main/docs/LANGUAGE.md),
+[Rattle-Svm's docs/LANGUAGE.md](https://github.com/RattleSolana/rattlec/blob/main/docs/LANGUAGE.md),
 states each check exactly; [Accounts](accounts.md) shows them in use.
 
 Rattler and the compiler are young and **not audited**. Use them on devnet.
