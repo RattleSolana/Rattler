@@ -146,7 +146,67 @@ pub struct AccountMeta {
     pub address: Option<String>,
     /// The seeds of the program address the account must be, if declared.
     pub seeds: Option<Vec<Seed>>,
+    /// `#[init]`: the instruction makes it its type (all zeros before).
+    pub init: bool,
+    /// `#[init(payer = p)]`: the program creates it, paid by account `p`.
+    pub payer: Option<String>,
+    /// With `payer`: the bytes it's created with.
+    pub space: Option<u64>,
+    /// `#[close(to = d)]`: closed once the instruction succeeds, its
+    /// lamports to account `d`.
+    pub close: Option<String>,
+    /// `#[has_one(f)]`: fields of its data that hold these accounts' keys.
+    pub has_one: Vec<String>,
+    /// `#[realloc(..)]`: resized as it loads.
+    pub realloc: Option<Realloc>,
 }
+
+/// An account's `#[realloc(space = N, payer = p, zero)]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Realloc {
+    pub payer: String,
+    pub space: Option<u64>,
+    pub zero: bool,
+}
+
+/// An `#[event]`: logged by `emit!` as its 8-byte discriminator, then its
+/// fields packed, little-endian.
+#[derive(Debug)]
+pub struct Event {
+    pub name: String,
+    pub discriminator: Vec<u8>,
+    pub fields: Vec<Field>,
+}
+
+impl Event {
+    /// Each field's offset in the logged bytes, after the discriminator.
+    pub fn offsets(&self) -> Vec<usize> {
+        let mut at = self.discriminator.len();
+        self.fields
+            .iter()
+            .map(|f| {
+                let o = at;
+                at += f.ty.size();
+                o
+            })
+            .collect()
+    }
+
+    pub fn size(&self) -> usize {
+        self.discriminator.len() + self.fields.iter().map(|f| f.ty.size()).sum::<usize>()
+    }
+}
+
+/// Codes of the compiler's generated checks that every `#[accounts]`
+/// program shares, and their meanings, for IDLs older than the checks
+/// (compiler 0.3.0 added these): a client knows them either way.
+pub const GENERATED_ERRORS: &[(u32, &str, &str)] = &[
+    (2015, "AccountInUse", "An account to create already has data or an owner other than the system program."),
+    (2016, "CloseIntoItself", "An account to close is also the one to receive its lamports."),
+    (2017, "HasOneMismatch", "A field `#[has_one(..)]` names doesn't hold the key of the account of that name."),
+    (2018, "ConstraintFailed", "An account's `#[constraint(..)]` doesn't hold."),
+    (2019, "ReallocTooLarge", "An account would grow by more than 10,240 bytes in one instruction, or shrink below its type."),
+];
 
 /// A seed of a declared program address.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -192,6 +252,7 @@ pub struct Idl {
     pub version: String,
     pub instructions: Vec<Instruction>,
     pub accounts: Vec<AccountType>,
+    pub events: Vec<Event>,
     pub errors: Vec<ErrorCode>,
 }
 
@@ -216,6 +277,14 @@ fn bytes(v: Option<&Value>, what: &str) -> Result<Vec<u8>, String> {
         Some(Value::Number(n)) => n.as_u64().filter(|&b| b < 256).map(|b| vec![b as u8]).ok_or(format!("{what}'s discriminator must be a byte")),
         Some(Value::Array(a)) => a.iter().map(|b| b.as_u64().filter(|&b| b < 256).map(|b| b as u8).ok_or(format!("{what}'s discriminator must be bytes"))).collect(),
         Some(_) => Err(format!("{what}'s discriminator must be a list of bytes")),
+    }
+}
+
+/// An optional account name, as `payer`, `close` and the like give one.
+fn name_of(v: Option<&Value>, ix: &str, what: &str) -> Result<Option<String>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        some => ident(some, &format!("`{ix}`'s {what}")).map(Some),
     }
 }
 
@@ -260,11 +329,34 @@ impl Idl {
                             ),
                             Some(other) => return Err(format!("`{n}`: an account's seeds must be a list, not {other}")),
                         },
+                        init: a.get("init").and_then(Value::as_bool).unwrap_or(false),
+                        payer: name_of(a.get("payer"), &n, "payer")?,
+                        space: a.get("space").and_then(Value::as_u64),
+                        close: name_of(a.get("close"), &n, "close")?,
+                        has_one: match a.get("hasOne") {
+                            None | Some(Value::Null) => vec![],
+                            Some(Value::Array(fs)) => fs.iter().map(|f| ident(Some(f), &format!("a hasOne of `{n}`"))).collect::<Result<_, _>>()?,
+                            Some(other) => return Err(format!("`{n}`: hasOne must be a list of names, not {other}")),
+                        },
+                        realloc: match a.get("realloc") {
+                            None | Some(Value::Null) => None,
+                            Some(r) => Some(Realloc {
+                                payer: name_of(r.get("payer"), &n, "realloc's payer")?.ok_or(format!("`{n}`: realloc needs a payer"))?,
+                                space: r.get("space").and_then(Value::as_u64),
+                                zero: r.get("zero").and_then(Value::as_bool).unwrap_or(false),
+                            }),
+                        },
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             let args = fields(ix, "args", &n)?;
             for acc in &accounts {
+                let named = acc.payer.iter().chain(&acc.close).chain(&acc.has_one).chain(acc.realloc.iter().map(|r| &r.payer));
+                for other in named {
+                    if !accounts.iter().any(|o| &o.name == other) {
+                        return Err(format!("`{n}`: `{}` names `{other}`, which isn't one of its accounts", acc.name));
+                    }
+                }
                 for s in acc.seeds.iter().flatten() {
                     match s {
                         Seed::Account(name) if !accounts.iter().any(|o| &o.name == name) => {
@@ -311,13 +403,27 @@ impl Idl {
             };
             accounts.push(AccountType { discriminator: bytes(a.get("discriminator"), &n)?, fields, packed, stated, name: n });
         }
+        let mut events = vec![];
+        for e in list(&v, "events")? {
+            let name = ident(e.get("name"), "an event")?;
+            let discriminator = bytes(e.get("discriminator"), &name)?;
+            if discriminator.len() != 8 {
+                return Err(format!("event `{name}` needs an 8-byte discriminator"));
+            }
+            events.push(Event { fields: fields(e, "fields", &name)?, discriminator, name });
+        }
+        for (i, a) in events.iter().enumerate() {
+            if events[i + 1..].iter().any(|b| b.discriminator == a.discriminator) {
+                return Err(format!("two events share `{}`'s discriminator", a.name));
+            }
+        }
         let mut errors = vec![];
         for e in list(&v, "errors")? {
             let name = ident(e.get("name"), "an error")?;
             let code = e.get("code").and_then(Value::as_u64).filter(|&c| c <= u32::MAX as u64).ok_or(format!("error `{name}` needs a code"))? as u32;
             errors.push(ErrorCode { code, name, msg: e.get("msg").and_then(Value::as_str).unwrap_or("").to_string() });
         }
-        Ok(Idl { name, version, instructions, accounts, errors })
+        Ok(Idl { name, version, instructions, accounts, events, errors })
     }
 }
 
@@ -374,6 +480,25 @@ pub const SAMPLE: &str = r#"{
   ],
   "errors": [{ "code": 6, "name": "Slippage", "msg": "less out than \"min\"" }]
 }"#;
+
+/// What compiler 0.3.0 writes for #[init(payer)], #[close], #[has_one],
+/// #[realloc] and #[event].
+pub const V3_SAMPLE: &str = r#"{ "idl": "rattle/0.1", "name": "x",
+      "instructions": [
+        { "name": "open", "discriminator": 0, "args": [], "accounts": [
+          { "name": "payer", "signer": true, "writable": true },
+          { "name": "vault", "writable": true, "owner": "program", "data": "Vault", "init": true, "payer": "payer", "space": 72, "seeds": [{ "const": "vault" }, { "account": "payer" }] },
+          { "name": "system", "address": "11111111111111111111111111111111" } ] },
+        { "name": "shut", "discriminator": 1, "args": [], "accounts": [
+          { "name": "authority", "signer": true, "writable": true },
+          { "name": "vault", "writable": true, "data": "Vault", "close": "authority", "hasOne": ["authority"] } ] },
+        { "name": "grow", "discriminator": 2, "args": [], "accounts": [
+          { "name": "payer", "signer": true, "writable": true },
+          { "name": "vault", "writable": true, "data": "Vault", "realloc": { "payer": "payer", "space": 200, "zero": true } } ] } ],
+      "accounts": [{ "name": "Vault", "discriminator": [1,2,3,4,5,6,7,8], "size": 8, "fields": [{ "name": "amount", "type": "u64", "offset": 0 }] }],
+      "events": [{ "name": "Opened", "discriminator": [166, 172, 97, 9, 77, 76, 189, 109], "fields": [
+        { "name": "vault", "type": "pubkey" }, { "name": "amount", "type": "u64" }, { "name": "flag", "type": "bool" }, { "name": "tag", "type": { "bytes": 4 } } ] }],
+      "errors": [] }"#;
 
 #[cfg(test)]
 mod tests {
@@ -433,6 +558,29 @@ mod tests {
         assert_eq!(a.fields[1].ty, Ty::Array(Box::new(Ty::U64), 3));
         assert_eq!((a.offsets(), a.size()), (vec![0, 8, 32], 48));
         assert_eq!(a.fields[2].ty.rust(), "[[i32; 2]; 2]");
+    }
+
+    use super::V3_SAMPLE as V3;
+
+    #[test]
+    fn reads_the_0_3_0_keys_and_events() {
+        let idl = Idl::parse(V3).unwrap();
+        let v = &idl.instructions[0].accounts[1];
+        assert_eq!((v.init, v.payer.as_deref(), v.space), (true, Some("payer"), Some(72)));
+        let v = &idl.instructions[1].accounts[1];
+        assert_eq!((v.close.as_deref(), v.has_one.clone()), (Some("authority"), vec!["authority".to_string()]));
+        let v = &idl.instructions[2].accounts[1];
+        assert_eq!(v.realloc, Some(Realloc { payer: "payer".into(), space: Some(200), zero: true }));
+        let e = &idl.events[0];
+        assert_eq!((e.offsets(), e.size()), (vec![8, 40, 48, 49], 53));
+        for (bad, want) in [
+            (V3.replace(r#""close": "authority""#, r#""close": "nobody""#), "nobody"),
+            (V3.replace(r#""hasOne": ["authority"]"#, r#""hasOne": ["ghost"]"#), "ghost"),
+            (V3.replace("[166, 172, 97, 9, 77, 76, 189, 109]", "[1, 2]"), "8-byte"),
+        ] {
+            let err = Idl::parse(&bad).unwrap_err();
+            assert!(err.contains(want), "{err}");
+        }
     }
 
     #[test]

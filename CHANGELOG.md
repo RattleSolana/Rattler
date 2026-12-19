@@ -55,6 +55,26 @@
 
 ### Added
 
+* Rattle-Svm 0.3.0. `rattle idl` and the clients read what it adds:
+  * an account's `init`, `payer`, `space`, `close`, `hasOne` and
+    `realloc`, each noted in the generated client's account comments;
+  * `events`: per `#[event]`, an interface, `decode<Event>Event` and its
+    discriminator, plus `decodeEvent` and `eventsFromLogs(logs,
+    programId?)`, which keeps only the lines the program logged itself;
+  * the new generated checks' errors 2015–2019, which the clients know
+    even from an older IDL.
+* The templates use 0.3.0's attributes where they replace hand-written
+  code. `#[init(payer)]` creates the counter, token config, vault,
+  escrow and stake accounts. `#[has_one]` checks the counter's
+  authority, the token and AMM admin, the escrow's maker and vault, and
+  the multisig proposal's multisig and proposer. `#[close]` closes the
+  escrow and cancelled or closed proposals. The counter emits
+  `Incremented`, which its TypeScript test reads with `eventsFromLogs`.
+  The generated code is larger than the hand-written code it replaces
+  (counter smaller; token, escrow and vault 15–30% larger), and costs
+  more compute in places: `#[close]` about 940 CU, `#[init]` about 640.
+  The bench baselines are re-saved.
+
 * `rattle bench`: each instruction's compute units (calls, min, median,
   max) and the program's size, from the project's tests; `--json`,
   `--save <file>`, and `--baseline <file> --max-regression <percent>`,

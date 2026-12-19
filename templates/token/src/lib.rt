@@ -38,9 +38,13 @@ struct Create {
     #[signer]
     #[writable]
     admin: Account,
+    // Created as the accounts load, paid by the admin; refused (2015) if it
+    // exists, so `create` runs once.
     #[seeds("config")]
     #[writable]
-    config: Account,
+    #[init(payer = admin)]
+    config: Account<Config>,
+    // Owned by the token program, so created by the instruction itself.
     #[seeds("mint")]
     #[writable]
     mint: Account,
@@ -56,9 +60,8 @@ struct Create {
 /// Creates the config, recording the admin, and the mint, with `decimals`,
 /// the program's authority, and no freeze authority. Runs once.
 #[instruction(0)]
-fn create(a: &Create, decimals: u8) -> u64 {
+fn create(a: &mut Create, decimals: u8) -> u64 {
     let admin = adopt(a.admin as u64);
-    let config = adopt(a.config as u64);
     let mint_acc = adopt(a.mint as u64);
     let authority = adopt(a.authority as u64);
     let system = adopt(a.system_program as u64);
@@ -74,17 +77,7 @@ fn create(a: &Create, decimals: u8) -> u64 {
     if status != 0 {
         return status;
     }
-    // The config; creating it fails if it exists, so this runs once.
-    pda::seed(0, "config".as_ptr(), 6);
-    pda::with_bump(1, a.config_bump as u8);
-    let status = create_or_adopt(admin, config, system, 8 + Config::SIZE, a.program_id, 2);
-    if status != 0 {
-        return status;
-    }
-    // The 8-byte discriminator that makes it an Account<Config>, then the Config.
-    set_discriminator(config, "account:Config");
-    let c = Config::at(typed_data(config));
-    memcpy(c.admin.as_ptr(), key(admin), 32);
+    memcpy(a.config.admin.as_ptr(), key(admin), 32);
     0
 }
 
@@ -126,8 +119,9 @@ struct MintTo {
     #[signer]
     admin: Account,
     // Account<Config>: owned by this program, with a Config's worth of
-    // data, and at its address.
+    // data, and at its address; its admin must be `admin`.
     #[seeds("config")]
+    #[has_one(admin, TokenError::NotTheAdmin)]
     config: Account<Config>,
     #[seeds("mint")]
     #[mint]
@@ -149,9 +143,6 @@ fn mint(a: &MintTo, amount: u64) -> u64 {
     let destination = adopt(a.destination as u64);
     let authority = adopt(a.authority as u64);
     let token = adopt(a.token_program as u64);
-    if !key_eq(a.config.admin.as_ptr(), a.admin.key.as_ptr()) {
-        return TokenError::NotTheAdmin;
-    }
     // The authority signs the mint: its seed and bump.
     pda::seed(0, "authority".as_ptr(), 9);
     pda::with_bump(1, a.authority_bump as u8);

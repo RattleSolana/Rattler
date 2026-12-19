@@ -381,21 +381,18 @@ fn execute(a: &Execute) -> u64 {
     call(p.program.as_ptr(), n, p.data_len, n + 1, 3)
 }
 
-/// Ends a proposal: its rent to `proposer`, and its discriminator zeroed,
-/// so nothing later in the same transaction can use it as a Proposal
-/// before the runtime removes the empty account.
-fn end_proposal(proposal: &mut Account, proposer: &mut Account) {
-    store_u64(data(proposal), 0);
-    move_lamports(proposal, proposer, proposal.lamports);
-}
-
 #[accounts]
 struct Cancel {
     #[signer]
     #[writable]
     proposer: Account,
     multisig: Account<Multisig>,
+    // Closed once the instruction succeeds: its rent to its proposer, its
+    // data zeroed, so it's no Proposal for the rest of the transaction.
     #[writable]
+    #[has_one(multisig, MultisigError::NotThisMultisig)]
+    #[has_one(proposer, MultisigError::NotTheProposer)]
+    #[close(to = proposer)]
     proposal: Account<Proposal>,
 }
 
@@ -403,16 +400,9 @@ struct Cancel {
 #[instruction(4)]
 fn cancel(a: &Cancel) -> u64 {
     let p = a.proposal;
-    if !key_eq(p.multisig.as_ptr(), a.multisig_info.key.as_ptr()) {
-        return MultisigError::NotThisMultisig;
-    }
-    if !key_eq(p.proposer.as_ptr(), a.proposer.key.as_ptr()) {
-        return MultisigError::NotTheProposer;
-    }
     if p.executed {
         return MultisigError::AlreadyExecuted;
     }
-    end_proposal(adopt(a.proposal_info as u64), adopt(a.proposer as u64));
     0
 }
 
@@ -422,7 +412,12 @@ struct Close {
     #[writable]
     proposer: Account,
     multisig: Account<Multisig>,
+    // Closed once the instruction succeeds: its rent to its proposer, its
+    // data zeroed, so it's no Proposal for the rest of the transaction.
     #[writable]
+    #[has_one(multisig, MultisigError::NotThisMultisig)]
+    #[has_one(proposer, MultisigError::NotTheProposer)]
+    #[close(to = proposer)]
     proposal: Account<Proposal>,
 }
 
@@ -430,15 +425,8 @@ struct Close {
 #[instruction(5)]
 fn close(a: &Close) -> u64 {
     let p = a.proposal;
-    if !key_eq(p.multisig.as_ptr(), a.multisig_info.key.as_ptr()) {
-        return MultisigError::NotThisMultisig;
-    }
-    if !key_eq(p.proposer.as_ptr(), a.proposer.key.as_ptr()) {
-        return MultisigError::NotTheProposer;
-    }
     if !p.executed {
         return MultisigError::NotExecuted;
     }
-    end_proposal(adopt(a.proposal_info as u64), adopt(a.proposer as u64));
     0
 }

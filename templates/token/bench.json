@@ -2,29 +2,29 @@
   "instructions": {
     "create": {
       "calls": 8,
-      "max": 24583,
-      "median": 12583,
-      "min": 11083
+      "max": 25420,
+      "median": 13420,
+      "min": 11920
     },
     "mint": {
       "calls": 3,
-      "max": 16057,
-      "median": 11557,
-      "min": 7057
+      "max": 16070,
+      "median": 11570,
+      "min": 7070
     },
     "open": {
       "calls": 7,
-      "max": 22031,
-      "median": 20531,
-      "min": 17531
+      "max": 22035,
+      "median": 20535,
+      "min": 17535
     },
     "transfer": {
       "calls": 1,
-      "max": 2073,
-      "median": 2073,
-      "min": 2073
+      "max": 2077,
+      "median": 2077,
+      "min": 2077
     }
   },
   "program": "{{name}}",
-  "size": 56584
+  "size": 67368
 }

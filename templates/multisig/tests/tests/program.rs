@@ -381,7 +381,8 @@ fn anyone_closes_an_executed_proposal_for_the_proposer() {
 }
 
 /// Cancelled, then used again in the same transaction, before the runtime
-/// removes it: its type is gone with its discriminator.
+/// removes it: `#[close]` gave it to the system program (2004, not this
+/// program's) with its data zeroed.
 #[test]
 fn attack_use_a_cancelled_proposal_in_the_same_transaction() {
     let mut t = T::new(3, 2);
@@ -398,5 +399,5 @@ fn attack_use_a_cancelled_proposal_in_the_same_transaction() {
     let tx = Transaction::new(&[&o0, &o1], Message::new(&[cancel, approve], Some(&o0.pubkey())), t.svm.latest_blockhash());
     let err = harness::send(&mut t.svm, tx).unwrap_err();
     let logs = err.meta.logs.join("\n");
-    assert!(format!("{:?}", err.err).contains("InstructionError(1, Custom(2007))"), "{:?}\n{logs}", err.err);
+    assert!(format!("{:?}", err.err).contains("InstructionError(1, Custom(2004))"), "{:?}\n{logs}", err.err);
 }

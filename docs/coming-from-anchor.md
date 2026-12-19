@@ -10,9 +10,8 @@ Rattle is not Rust, and it doesn't run Anchor programs. A program is
 written again in Rattle. Its account layouts can match an Anchor
 program's, because the account discriminator is the same (below).
 
-Some rows say **coming in compiler 0.3.0**: those attributes are being
-added to the Rattle-Svm compiler now. Until a Rattler release pins that
-compiler, write those checks by hand, as the templates do.
+`#[init(payer)]`, `#[close]`, `#[realloc]`, `#[has_one]`, `#[constraint]`
+and events need Rattle-Svm 0.3.0, which this Rattler pins.
 
 ## Accounts
 
@@ -36,12 +35,12 @@ compiler, write those checks by hand, as the templates do.
 | `token::mint = m, token::authority = u`, `Account<'info, TokenAccount>` | `#[token(mint = m, authority = u)]` | Also checks initialized, not frozen (`allow_frozen` to accept) and the same token program as the mint. |
 | `InterfaceAccount` (Token-2022 extensions) | accepted by default | `no_extensions` refuses extended accounts. [Security model](security-model.md) |
 | `associated_token::…` | `rattle::cpi::ata_create`, then `#[token(..)]` | No attribute derives the address. |
-| `init, payer = p, space = n` | **coming in compiler 0.3.0** as `#[init(payer = p, space = n)]` | Today: `create_or_adopt` (which also takes an address someone prefunded, as Anchor's `init` does) and `set_discriminator` in the handler, as every template does, or `#[init]` on an account created earlier in the transaction (it must be `#[signer]` or `#[seeds]`, all zeros). |
+| `init, payer = p, space = n` | `#[init(payer = p, space = n)]` | `space` defaults to 8 + the type's size. Created as the accounts load: rent-exempt, owned by the program, signed for by its `#[seeds]` (or a keypair's signature), discriminator set. Like Anchor, it takes an address someone prefunded; anything with data or another owner is refused (2015). Needs the system program among the accounts. Plain `#[init]` (no payer) still takes an account created earlier in the transaction. |
 | `init_if_needed` | not supported | Deliberately: an account is created by one instruction. |
-| `close = dest` | **coming in compiler 0.3.0** as `#[close(to = dest)]` | Today: move the lamports out and zero the data by hand; `rattle::cpi::token_close_account` for token accounts. |
-| `realloc = n, realloc::payer = p` | **coming in compiler 0.3.0** as `#[realloc]` | Today: not supported. |
-| `has_one = authority` | **coming in compiler 0.3.0** as `#[has_one]` | Today: `key_eq(a.state.authority.as_ptr(), a.authority.key.as_ptr())` in the handler, returning your error. |
-| `constraint = expr @ Err` | **coming in compiler 0.3.0** as `#[constraint]` | Today: an `if` at the top of the handler. |
+| `close = dest` | `#[close(to = dest)]` | Once the handler succeeds: lamports to `dest`, data zeroed, owner the system program, so nothing later in the transaction can use it. `dest` must be writable and not the account itself (2016). `rattle::cpi::token_close_account` for token accounts. |
+| `realloc = n, realloc::payer = p, realloc::zero = z` | `#[realloc(space = n, payer = p, zero)]` | Tops up the rent from `p`, or refunds it when shrinking; 10,240 bytes at most per instruction, and never below the type (2019). |
+| `has_one = authority @ Err` | `#[has_one(authority, Err::X)]` | The account's `authority` field must hold the key of the account named `authority` (2017, or your error). Not on an `#[init]` account. |
+| `constraint = expr @ Err` | `#[constraint(expr, Err::X)]` | Checked as the accounts load (2018, or your error, which must be an `#[error]` variant). |
 | `remaining_accounts` | `rattle::accounts::nth_account(i)`, `account_count()` | More accounts may follow the declared ones; the standard library's `nth_account` reads any of them by index (a repeated one resolves to its first appearance). They have no generated checks: check owner, key and flags yourself, as the `multisig` template does. |
 
 The checks run in the order the fields are declared, and no account may
@@ -66,8 +65,8 @@ the checks guarantee.
 | account discriminator, `sha256("account:T")[..8]` | the same | An Anchor account of type `T` with the same layout reads as Rattle's `Account<T>`. |
 | `#[error_code] enum E { #[msg("…")] X }` | `#[error] enum E { /// … X }` | Codes from 6000, as Anchor's; the doc comment is the message, in the IDL and the generated client. |
 | `require!(cond, E::X)` | `if !cond { return E::X; }` | |
-| Anchor's own errors (2000–2999 for constraints) | the compiler's checks, 2000–2014 | Different numbers: `rattle idl` lists them. |
-| `#[event]`, `emit!` | **coming in compiler 0.3.0** as `#[event]` / `emit!` | Today: `log` and `rattle::logging`. |
+| Anchor's own errors (2000–2999 for constraints) | the compiler's checks, 2000–2019 | Different numbers: `rattle idl` lists them. |
+| `#[event]`, `emit!` | `#[event]`, `emit!(E { .. })` | The same "Program data: " log of the 8-byte discriminator, then the fields; listed under `events` in the IDL. Generated clients have `decode<E>Event`, `decodeEvent` and `eventsFromLogs(logs, programId)`. |
 | `msg!` | `log`, `log_u64`, `rattle::logging::log_value` | |
 
 ## CPI

@@ -282,37 +282,23 @@ struct Open {
     owner: Account,
     pool: Account<Pool>,
     #[seeds("stake", pool, owner)]
+    // Created as the accounts load, paid by the owner; refused (2015) if
+    // it exists: one stake account per owner and pool.
     #[writable]
-    stake: Account,
+    #[init(payer = owner)]
+    stake: Account<Stake>,
     #[address("11111111111111111111111111111111")]
     system_program: Account,
 }
 
 /// Creates the signer's stake account in the pool.
 #[instruction(2)]
-fn open(a: &Open) -> u64 {
-    let owner = adopt(a.owner as u64);
-    let stake = adopt(a.stake as u64);
-    let system = adopt(a.system_program as u64);
-    pda::seed(0, "stake".as_ptr(), 5);
-    pda::seed(1, a.pool_info.key.as_ptr(), 32);
-    pda::seed(2, key(owner), 32);
-    pda::with_bump(3, a.stake_bump as u8);
-    let space = 8 + Stake::SIZE;
-    // Fails if it exists: one stake account per owner and pool.
-    let status = create_or_adopt(owner, stake, system, space, a.program_id, 4);
-    if status != 0 {
-        return status;
-    }
-    set_discriminator(stake, "account:Stake");
-    let s = Stake::at(typed_data(stake));
-    memcpy(s.owner.as_ptr(), key(owner), 32);
+fn open(a: &mut Open) -> u64 {
+    let s = a.stake;
+    memcpy(s.owner.as_ptr(), a.owner.key.as_ptr(), 32);
     memcpy(s.pool.as_ptr(), a.pool_info.key.as_ptr(), 32);
-    s.amount = 0;
+    // The rest is zero, as created; it earns from the pool's rate now.
     s.paid_per_token = a.pool.reward_per_token;
-    s.earned = 0;
-    s.unstaking = 0;
-    s.unstake_at = 0;
     0
 }
 

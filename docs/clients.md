@@ -50,8 +50,27 @@ const [vault] = findVaultAddress(programId, { owner: wallet.publicKey });
 const ix = withdraw(programId, { owner: wallet.publicKey }, { lamports: 1_000_000n }); // vault filled in
 ```
 
-`u8`–`u32` are `number`s, `u64` and `u128` are `bigint`s, `pubkey` is a
-`PublicKey`, `bool` a `boolean`, bytes a `Uint8Array`. Encoding refuses
+Events (`#[event]` structs a program logs with `emit!`) come back from a
+transaction's logs, typed:
+
+```ts
+const tx = await connection.getTransaction(signature, { maxSupportedTransactionVersion: 0 });
+for (const e of eventsFromLogs(tx!.meta!.logMessages!, programId)) {
+  if (e.name === "Incremented") console.log(e.data.count);
+}
+```
+
+Each `emit!` is a `Program data: ` log line of Base64. `eventsFromLogs`
+follows the `invoke`/`success` lines, so with `programId` it keeps only
+the lines logged while that program was running, not by programs it
+called. There's also `decodeEvent(bytes)` and, per event,
+`decode<Event>Event(bytes)` and its `<EVENT>_EVENT_DISCRIMINATOR`. Logs
+can be truncated (at 10 KB), so an indexer that must not miss an event
+should also read the accounts.
+
+`u8`–`u32` and `i8`–`i32` are `number`s, the wider integers `bigint`s,
+`pubkey` is a `PublicKey`, `bool` a `boolean`, bytes a `Uint8Array`, and
+an array a JS array of its element's type. Encoding refuses
 values that don't fit rather than truncating them. Names become camelCase.
 
 ## The IDL format
@@ -65,7 +84,7 @@ values that don't fit rather than truncating them. Names become camelCase.
       "name": "increment",
       "discriminator": [1],
       "accounts": [
-        { "name": "counter", "writable": true },
+        { "name": "counter", "writable": true, "data": "Counter", "hasOne": ["authority"] },
         { "name": "authority", "signer": true }
       ],
       "args": [{ "name": "amount", "type": "u64" }]
@@ -75,7 +94,11 @@ values that don't fit rather than truncating them. Names become camelCase.
     { "name": "Counter", "layout": "c",
       "fields": [{ "name": "authority", "type": "pubkey" }, { "name": "count", "type": "u64" }] }
   ],
-  "errors": [{ "code": 5, "name": "WrongAuthority", "msg": "only the counter's authority may add to it" }]
+  "events": [
+    { "name": "Incremented", "discriminator": [/* 8 bytes */],
+      "fields": [{ "name": "counter", "type": "pubkey" }, { "name": "count", "type": "u64" }] }
+  ],
+  "errors": [{ "code": 6000, "name": "NotTheAuthority", "msg": "Only the counter's authority may add to it." }]
 }
 ```
 
@@ -83,16 +106,24 @@ values that don't fit rather than truncating them. Names become camelCase.
   order, little-endian, with no padding. Discriminators must tell
   instructions apart (none may be a prefix of another).
 * **Accounts** are listed in the order the program reads them; `writable`
-  and `signer` default to false.
-* **Types**: `u8`, `u16`, `u32`, `u64`, `u128`, `bool`, `pubkey`, and
-  `{ "bytes": N }`.
+  and `signer` default to false. What the compiler checks or does to an
+  account is noted, and the generated client says so in each account's
+  comment: `init` (made the type, from zeros), `payer` and `space` (created
+  by the program, paid by that account), `close` (closed afterwards, its
+  lamports to that account), `hasOne` (fields holding those accounts'
+  keys), `realloc` (`{ payer, space, zero }`).
+* **Types**: `u8`–`u128`, `i8`–`i128`, `bool`, `pubkey`,
+  `{ "bytes": N }` and `{ "array": [T, N] }`.
 * **Account types**: an optional `discriminator` (bytes at the start), then
   the fields. `"layout": "c"` (the default) matches a `#[repr(C)]` struct in
   Rattle: each integer aligned to its size, at most 8; `pubkey`, bytes and
   `bool` aligned to 1; the size rounded up to the largest alignment.
   `"packed"` matches `#[repr(C, packed)]`.
+* **Events**: an 8-byte discriminator, then the fields packed in order,
+  little-endian, with no padding.
 * **Errors**: the codes a program returns, as a failed transaction's
-  `Custom(code)`.
+  `Custom(code)`. A client generated from an older IDL still knows the
+  checks compiler 0.3.0 added (2015–2019).
 
 ## Where the IDL comes from
 

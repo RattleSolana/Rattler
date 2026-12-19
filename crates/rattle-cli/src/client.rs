@@ -2,7 +2,7 @@
 //! The IDL itself is parsed and described in the rattle-build crate
 //! (crates/rattle-build/src/idl.rs) and in docs/clients.md.
 
-use rattle_build::idl::{AccountType, Idl, Instruction, Seed, Ty};
+use rattle_build::idl::{AccountMeta, AccountType, Event, Idl, Instruction, Seed, Ty, GENERATED_ERRORS};
 use crate::Opts;
 use std::fmt::Write as _;
 
@@ -180,7 +180,7 @@ function concat(parts: Uint8Array[]): Buffer {
         let _ = writeln!(w, "/** The accounts `{}` takes, in order. */", ix.name);
         let _ = writeln!(w, "export interface {p}Accounts {{");
         for a in &ix.accounts {
-            let flags = format!("{}{}", if a.writable { "writable" } else { "read-only" }, if a.signer { ", signer" } else { "" });
+            let flags = format!("{}{}{}", if a.writable { "writable" } else { "read-only" }, if a.signer { ", signer" } else { "" }, notes(a));
             match &a.address {
                 // Fixed by the program: optional, filled in when left out.
                 Some(addr) => {
@@ -238,10 +238,18 @@ function concat(parts: Uint8Array[]): Buffer {
     for a in &idl.accounts {
         decoder(w, a);
     }
+    events(w, &idl.events);
     let _ = writeln!(w, "/** The program's error codes: a failed transaction's `Custom(code)`. */");
     let _ = writeln!(w, "export const ERRORS: Record<number, {{ name: string; msg: string }}> = {{");
     for e in &idl.errors {
         let _ = writeln!(w, "  {}: {{ name: {}, msg: {} }},", e.code, js_string(&e.name), js_string(&e.msg));
+    }
+    // The compiler's newer generated checks, for an IDL written before them.
+    let has_accounts = idl.errors.iter().any(|e| (2000..3000).contains(&e.code));
+    for (code, name, msg) in GENERATED_ERRORS {
+        if has_accounts && !idl.errors.iter().any(|e| e.code == *code) {
+            let _ = writeln!(w, "  {code}: {{ name: {}, msg: {} }},", js_string(name), js_string(msg));
+        }
     }
     let _ = writeln!(w, "}};\n");
     w.push_str(
@@ -305,10 +313,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     std::fs::write(&out_path, typescript(&idl)).map_err(|e| format!("can't write {}: {e}", out_path.display()))?;
     let n = |count: usize, what: &str| format!("{count} {what}{}", if count == 1 { "" } else { "s" });
     println!(
-        "wrote {} ({}, {}, {})",
+        "wrote {} ({}, {}, {}, {})",
         crate::style::shown(&out_path),
         n(idl.instructions.len(), "instruction"),
         n(idl.accounts.len(), "account type"),
+        n(idl.events.len(), "event"),
         n(idl.errors.len(), "error")
     );
     Ok(())
@@ -344,6 +353,109 @@ mod tests {
             assert!(ts.contains(want), "missing {want}\n{ts}");
         }
     }
+}
+
+/// What the IDL says an account's attributes do, for its comment.
+fn notes(a: &AccountMeta) -> String {
+    let mut out = String::new();
+    match (&a.payer, a.init) {
+        (Some(p), _) => {
+            let _ = write!(out, "; created by the program, paid by {}", camel(p));
+            if let Some(n) = a.space {
+                let _ = write!(out, " ({n} bytes)");
+            }
+        }
+        (None, true) => out.push_str("; initialized by the instruction (all zeros before)"),
+        _ => {}
+    }
+    for f in &a.has_one {
+        let _ = write!(out, "; its {} must be {}'s key", camel(f), camel(f));
+    }
+    if let Some(r) = &a.realloc {
+        match r.space {
+            Some(n) => {
+                let _ = write!(out, "; resized to {n} bytes, {} paying", camel(&r.payer));
+            }
+            None => {
+                let _ = write!(out, "; resized, {} paying", camel(&r.payer));
+            }
+        }
+    }
+    if let Some(d) = &a.close {
+        let _ = write!(out, "; closed after the instruction, its lamports to {}", camel(d));
+    }
+    out
+}
+
+/// Event types, their decoders, and `eventsFromLogs`.
+fn events(w: &mut String, events: &[Event]) {
+    if events.is_empty() {
+        return;
+    }
+    for e in events {
+        let p = pascal(&e.name);
+        let upper = e.name.to_uppercase();
+        let d = e.discriminator.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
+        let _ = writeln!(w, "/** The `{}` event, as `emit!` logs it. */", e.name);
+        let _ = writeln!(w, "export interface {p}Event {{");
+        for f in &e.fields {
+            let _ = writeln!(w, "  {}: {};", camel(&f.name), ts_type(&f.ty));
+        }
+        let _ = writeln!(w, "}}\n");
+        let _ = writeln!(w, "export const {upper}_EVENT_DISCRIMINATOR = Uint8Array.of({d});\n");
+        let _ = writeln!(w, "/** Reads a `{}` event from its logged bytes (discriminator first). */", e.name);
+        let _ = writeln!(w, "export function decode{p}Event(data: Uint8Array): {p}Event {{");
+        let _ = writeln!(w, "  if (data.length !== {}) throw new RangeError(`a {} event is {} bytes, got ${{data.length}}`);", e.size(), e.name, e.size());
+        let _ = writeln!(w, "  if (![{d}].every((b, i) => data[i] === b)) throw new Error(\"not a {} event: wrong discriminator\");", e.name);
+        let _ = writeln!(w, "  return {{");
+        for (f, o) in e.fields.iter().zip(e.offsets()) {
+            let _ = writeln!(w, "    {}: {},", camel(&f.name), read_expr(&f.ty, &o.to_string(), 0));
+        }
+        let _ = writeln!(w, "  }};");
+        let _ = writeln!(w, "}}\n");
+    }
+    let union: Vec<String> = events.iter().map(|e| format!("{{ name: {}; data: {}Event }}", js_string(&e.name), pascal(&e.name))).collect();
+    let _ = writeln!(w, "/** Any of the program's events, by name. */");
+    let _ = writeln!(w, "export type ProgramEvent = {};\n", union.join(" | "));
+    let _ = writeln!(w, "/** Reads an event from its logged bytes; undefined if no event of the program's starts so. */");
+    let _ = writeln!(w, "export function decodeEvent(data: Uint8Array): ProgramEvent | undefined {{");
+    for e in events {
+        let _ = writeln!(w, "  if ({}_EVENT_DISCRIMINATOR.every((b, i) => data[i] === b)) return {{ name: {}, data: decode{}Event(data) }};", e.name.to_uppercase(), js_string(&e.name), pascal(&e.name));
+    }
+    let _ = writeln!(w, "  return undefined;");
+    let _ = writeln!(w, "}}\n");
+    w.push_str(
+        r#"/**
+ * The program's events in a transaction's logs, in order: each `emit!` is
+ * a "Program data: " line of Base64. With `programId`, only the lines
+ * logged while that program was running, not programs it called (which
+ * may log their own data); without it, any line that decodes.
+ */
+export function eventsFromLogs(logs: readonly string[], programId?: PublicKey): ProgramEvent[] {
+  const id = programId?.toBase58();
+  const running: string[] = [];
+  const out: ProgramEvent[] = [];
+  for (const line of logs) {
+    const invoke = /^Program (\S+) invoke \[\d+\]$/.exec(line);
+    if (invoke) {
+      running.push(invoke[1]);
+      continue;
+    }
+    if (/^Program \S+ (success$|failed)/.test(line)) {
+      running.pop();
+      continue;
+    }
+    if (!line.startsWith("Program data: ")) continue;
+    if (id !== undefined && running[running.length - 1] !== id) continue;
+    const bytes = Buffer.concat(line.slice("Program data: ".length).split(" ").map((s) => Buffer.from(s, "base64")));
+    const event = decodeEvent(bytes);
+    if (event) out.push(event);
+  }
+  return out;
+}
+
+"#,
+    );
 }
 
 /// "a" or "an", for a name in the generated comments and messages.
@@ -478,6 +590,35 @@ fn resolution_order(ix: &Instruction, derived: &[String]) -> Vec<String> {
     let mut order: Vec<String> = ix.accounts.iter().filter(|a| !derived.contains(&a.name)).map(|a| a.name.clone()).collect();
     order.extend(derived.iter().cloned());
     order
+}
+
+#[cfg(test)]
+mod v3_tests {
+    use super::*;
+
+    #[test]
+    fn notes_attributes_decodes_events_and_knows_the_new_errors() {
+        let idl = Idl::parse(&rattle_build::idl::V3_SAMPLE.replace(r#""errors": []"#, r#""errors": [{ "code": 2000, "name": "NotEnoughAccounts" }]"#)).unwrap();
+        let ts = typescript(&idl);
+        for want in [
+            "vault?: PublicKey; // writable; created by the program, paid by payer (72 bytes); derived from its seeds when left out",
+            "vault: PublicKey; // writable; its authority must be authority's key; closed after the instruction, its lamports to authority",
+            "vault: PublicKey; // writable; resized to 200 bytes, payer paying",
+            "export interface OpenedEvent {",
+            "export function decodeOpenedEvent(data: Uint8Array): OpenedEvent {",
+            "if (data.length !== 53)",
+            "vault: new PublicKey(data.slice(8, 8 + 32)),",
+            "amount: readUint(data, 40, 8),",
+            "flag: data[48] !== 0,",
+            "tag: data.slice(49, 49 + 4),",
+            r#"export type ProgramEvent = { name: "Opened"; data: OpenedEvent };"#,
+            "export function eventsFromLogs(logs: readonly string[], programId?: PublicKey): ProgramEvent[]",
+            r#"2015: { name: "AccountInUse","#,
+            r#"2019: { name: "ReallocTooLarge","#,
+        ] {
+            assert!(ts.contains(want), "missing {want}\n{ts}");
+        }
+    }
 }
 
 #[cfg(test)]

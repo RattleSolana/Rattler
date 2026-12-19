@@ -2,17 +2,17 @@
   "instructions": {
     "increment": {
       "calls": 5,
-      "max": 362,
-      "median": 362,
-      "min": 362
+      "max": 544,
+      "median": 544,
+      "min": 544
     },
     "initialize": {
       "calls": 7,
-      "max": 3850,
-      "median": 2631,
-      "min": 2631
+      "max": 4444,
+      "median": 3306,
+      "min": 3306
     }
   },
   "program": "{{name}}",
-  "size": 23056
+  "size": 16968
 }

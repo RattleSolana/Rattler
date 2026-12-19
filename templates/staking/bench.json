@@ -2,53 +2,53 @@
   "instructions": {
     "claim": {
       "calls": 114,
-      "max": 10800,
-      "median": 4316,
-      "min": 4060
+      "max": 10795,
+      "median": 4311,
+      "min": 4055
     },
     "create_pool": {
       "calls": 19,
-      "max": 52290,
-      "median": 43290,
-      "min": 38790
+      "max": 52286,
+      "median": 43286,
+      "min": 38786
     },
     "emergency_unstake": {
       "calls": 1,
-      "max": 3527,
-      "median": 3527,
-      "min": 3527
+      "max": 3524,
+      "median": 3524,
+      "min": 3524
     },
     "fund": {
       "calls": 12,
-      "max": 2550,
-      "median": 2302,
-      "min": 2302
+      "max": 2545,
+      "median": 2297,
+      "min": 2297
     },
     "open": {
       "calls": 19,
-      "max": 7403,
-      "median": 5903,
-      "min": 4403
+      "max": 8040,
+      "median": 6540,
+      "min": 5040
     },
     "request_unstake": {
       "calls": 2,
-      "max": 3703,
-      "median": 2741,
-      "min": 2741
+      "max": 3698,
+      "median": 2736,
+      "min": 2736
     },
     "stake": {
       "calls": 18,
-      "max": 7135,
-      "median": 4581,
-      "min": 4135
+      "max": 7130,
+      "median": 4576,
+      "min": 4130
     },
     "unstake": {
       "calls": 3,
-      "max": 10061,
-      "median": 8561,
-      "min": 5561
+      "max": 10056,
+      "median": 8556,
+      "min": 5556
     }
   },
   "program": "{{name}}",
-  "size": 92264
+  "size": 101368
 }

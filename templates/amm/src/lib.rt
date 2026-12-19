@@ -140,7 +140,9 @@ fn are_the_vaults(p: &Pool, vault_a: &Account, vault_b: &Account) -> bool {
 struct Deposit {
     #[signer]
     admin: Account,
-    // Account<Pool>: owned by this program, with a Pool's worth of data.
+    // Account<Pool>: owned by this program, with a Pool's worth of data;
+    // its admin must be `admin`.
+    #[has_one(admin, AmmError::NotTheAdmin)]
     pool: Account<Pool>,
     #[writable]
     admin_a: Account,
@@ -164,9 +166,6 @@ fn deposit(a: &Deposit, amount_a: u64, amount_b: u64) -> u64 {
     let vault_b = adopt(a.vault_b as u64);
     let token = adopt(a.token_program as u64);
     let p = a.pool;
-    if !key_eq(p.admin.as_ptr(), key(admin)) {
-        return AmmError::NotTheAdmin;
-    }
     if !are_the_vaults(p, vault_a, vault_b) {
         return AmmError::WrongVault;
     }
@@ -181,6 +180,7 @@ fn deposit(a: &Deposit, amount_a: u64, amount_b: u64) -> u64 {
 struct Withdraw {
     #[signer]
     admin: Account,
+    #[has_one(admin, AmmError::NotTheAdmin)]
     pool: Account<Pool>,
     #[seeds("authority", pool)]
     authority: Account,
@@ -207,9 +207,6 @@ fn withdraw(a: &Withdraw, amount_a: u64, amount_b: u64) -> u64 {
     let to_b = adopt(a.to_b as u64);
     let token = adopt(a.token_program as u64);
     let p = a.pool;
-    if !key_eq(p.admin.as_ptr(), key(admin)) {
-        return AmmError::NotTheAdmin;
-    }
     if !are_the_vaults(p, vault_a, vault_b) {
         return AmmError::WrongVault;
     }

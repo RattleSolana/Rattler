@@ -13,14 +13,13 @@
 //!   1  increment(amount: u64)   [counter w, authority s]
 //!      Adds `amount`; only the counter's authority may.
 //!
-//! A failed check returns the compiler's code for it (2000 and up; see
-//! the IDL) and logs which account failed and why.
+//! `#[init(payer = payer)]` creates the counter as the accounts load, and
+//! `#[has_one(authority)]` checks the counter's authority before
+//! `increment` runs, so the handlers hold only what they do. A failed check
+//! returns the compiler's code for it (2000 and up, or the error named
+//! with it; see the IDL) and logs which account failed and why.
 
 use sol::*;
-
-mod rattle;
-use rattle::accounts::{adopt, key, key_eq, rent_exempt, set_discriminator, typed_data};
-use rattle::cpi::create_or_adopt;
 
 /// The counter account's data.
 #[repr(C)]
@@ -36,11 +35,23 @@ enum CounterError {
     NotTheAuthority,
 }
 
+/// Logged by `increment`: clients read it from the transaction's logs
+/// (the generated client's `eventsFromLogs`).
+#[event]
+struct Incremented {
+    counter: Pubkey,
+    count: u64,
+}
+
 #[accounts]
 struct Initialize {
+    // Created by the compiler's code as it loads the accounts: rent-exempt,
+    // owned by this program, 8 + Counter::SIZE bytes, paid by `payer` and
+    // signed for by this new keypair; then given Counter's discriminator.
     #[signer]
     #[writable]
-    counter: Account,
+    #[init(payer = payer)]
+    counter: Account<Counter>,
     #[signer]
     #[writable]
     payer: Account,
@@ -49,43 +60,28 @@ struct Initialize {
 }
 
 #[instruction(0)]
-fn initialize(a: &Initialize) -> u64 {
-    // The standard library makes the call to the system program; `adopt`
-    // gives it the accounts the compiler loaded.
-    let counter = adopt(a.counter as u64);
-    let payer = adopt(a.payer as u64);
-    let system = adopt(a.system_program as u64);
-    // An Account<Counter> is its type's 8-byte discriminator, then the
-    // Counter.
-    let space = 8 + Counter::SIZE;
-    let status = create_or_adopt(payer, counter, system, space, a.program_id, 0);
-    if status != 0 {
-        return status;
-    }
-    set_discriminator(counter, "account:Counter");
-    let c = Counter::at(typed_data(counter));
-    memcpy(c.authority.as_ptr(), key(payer), 32);
-    c.count = 0;
+fn initialize(a: &mut Initialize) -> u64 {
+    memcpy(a.counter.authority.as_ptr(), a.payer.key.as_ptr(), 32);
+    a.counter.count = 0;
     log("counter created");
     0
 }
 
 #[accounts]
 struct Increment {
-    // Account<Counter>: owned by this program, with a Counter's worth of data.
+    // Account<Counter>: owned by this program, with a Counter's worth of
+    // data; its `authority` field must be the key of `authority`.
     #[writable]
+    #[has_one(authority, CounterError::NotTheAuthority)]
     counter: Account<Counter>,
     #[signer]
     authority: Account,
 }
 
 #[instruction(1)]
-fn increment(a: &Increment, amount: u64) -> u64 {
-    if !key_eq(a.counter.authority.as_ptr(), a.authority.key.as_ptr()) {
-        return CounterError::NotTheAuthority;
-    }
+fn increment(a: &mut Increment, amount: u64) -> u64 {
     // Checked: adding past u64::MAX aborts the transaction.
     a.counter.count += amount;
-    log_u64(a.counter.count, 0, 0, 0, 0);
+    emit!(Incremented { counter: a.counter_info.key, count: a.counter.count });
     0
 }

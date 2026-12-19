@@ -18,7 +18,6 @@ use sol::*;
 mod rattle;
 use rattle::accounts::*;
 use rattle::cpi::*;
-use rattle::pda;
 use rattle::sysvar;
 
 #[repr(C)]
@@ -43,35 +42,22 @@ struct Open {
     #[signer]
     #[writable]
     owner: Account,
+    // Created as the accounts load, paid by the owner and signed for by the
+    // vault's seeds; refused (2015) if the owner's vault exists: one each.
     #[seeds("vault", owner)]
     #[writable]
-    vault: Account,
+    #[init(payer = owner)]
+    vault: Account<Vault>,
     #[address("11111111111111111111111111111111")]
     system_program: Account,
 }
 
 /// Opens the owner's vault, locked until `unlock_at`.
 #[instruction(0)]
-fn open(a: &Open, unlock_at: u64) -> u64 {
-    let owner = adopt(a.owner as u64);
-    let vault = adopt(a.vault as u64);
-    let system = adopt(a.system_program as u64);
-    // The vault signs for its own creation: its seeds and the bump the
-    // compiler found.
-    pda::seed(0, "vault".as_ptr(), 5);
-    pda::seed(1, key(owner), 32);
-    pda::with_bump(2, a.vault_bump as u8);
-    // Fails if the vault exists: one per owner.
-    let status = create_or_adopt(owner, vault, system, 8 + Vault::SIZE, a.program_id, 3);
-    if status != 0 {
-        return status;
-    }
-    // The 8-byte discriminator that makes it an Account<Vault>, then the Vault.
-    set_discriminator(vault, "account:Vault");
-    let v = Vault::at(typed_data(vault));
-    memcpy(v.owner.as_ptr(), key(owner), 32);
-    v.unlock_at = unlock_at;
-    v.bump = a.vault_bump as u8;
+fn open(a: &mut Open, unlock_at: u64) -> u64 {
+    memcpy(a.vault.owner.as_ptr(), a.owner.key.as_ptr(), 32);
+    a.vault.unlock_at = unlock_at;
+    a.vault.bump = a.vault_bump as u8;
     0
 }
 

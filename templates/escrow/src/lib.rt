@@ -12,9 +12,11 @@
 //! signers, writability, the program accounts' addresses, the escrow's
 //! address (its seeds include the id, an argument), owner and type, the
 //! mints, and the token accounts' owners, writes the dispatch, and lists
-//! everything in the IDL (`rattle idl`). The program checks the rest: the
-//! maker, the vault,
-//! and that the maker is paid in mint B.
+//! everything in the IDL (`rattle idl`). It creates the escrow as the
+//! accounts load (`#[init(payer = maker)]`), checks that the maker and the
+//! vault passed are the escrow's (`#[has_one]`), and closes the escrow
+//! once a take or cancel succeeds (`#[close(to = maker)]`). The program
+//! checks the rest: that the maker is paid in mint B.
 
 use sol::*;
 
@@ -66,9 +68,12 @@ struct Make {
     #[writable]
     maker: Account,
     // One escrow per maker and id: the id is the instruction's argument.
+    // Created as the accounts load, paid by the maker; refused (2015) if
+    // it exists: a maker's ids are used once at a time.
     #[seeds("escrow", maker, args.id)]
     #[writable]
-    escrow: Account,
+    #[init(payer = maker)]
+    escrow: Account<Escrow>,
     #[mint]
     mint_a: Account,
     #[mint]
@@ -90,9 +95,9 @@ struct Make {
 /// Offers `offer` A tokens for `want` B tokens, in the maker's escrow
 /// number `id`.
 #[instruction(0)]
-fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
+fn make(a: &mut Make, id: u64, offer: u64, want: u64) -> u64 {
     let maker = adopt(a.maker as u64);
-    let escrow = adopt(a.escrow as u64);
+    let escrow = adopt(a.escrow_info as u64);
     let mint_a = adopt(a.mint_a as u64);
     let mint_b = adopt(a.mint_b as u64);
     let maker_a = adopt(a.maker_a as u64);
@@ -104,12 +109,6 @@ fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
         return EscrowError::ZeroAmount;
     }
     let bump = a.escrow_bump as u8;
-    escrow_signs(key(maker), id, bump);
-    // Fails if the escrow exists: a maker's ids are used once at a time.
-    let status = create_or_adopt(maker, escrow, system, 8 + Escrow::SIZE, a.program_id, 4);
-    if status != 0 {
-        return status;
-    }
     // The associated token program checks the vault's address.
     let status = ata_create(maker, vault, escrow, mint_a, system, token, ata);
     if status != 0 {
@@ -119,9 +118,7 @@ fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
     if status != 0 {
         return status;
     }
-    // The 8-byte discriminator that makes it an Account<Escrow>, then the Escrow.
-    set_discriminator(escrow, "account:Escrow");
-    let e = Escrow::at(typed_data(escrow));
+    let e = a.escrow;
     memcpy(e.maker.as_ptr(), key(maker), 32);
     memcpy(e.mint_a.as_ptr(), key(mint_a), 32);
     memcpy(e.mint_b.as_ptr(), key(mint_b), 32);
@@ -132,8 +129,9 @@ fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
     0
 }
 
-/// Empties the vault into `to`, closes it and the escrow, and returns their
-/// rent to the maker. The escrow signs, with its seeds.
+/// Empties the vault into `to` and closes it, its rent to the maker. The
+/// escrow signs, with its seeds. (`#[close(to = maker)]` closes the escrow
+/// itself once the instruction succeeds.)
 fn settle(e: &mut Escrow, escrow: &mut Account, maker: &mut Account, vault: &mut Account, to: &mut Account, token: &mut Account) -> u64 {
     // The escrow is an Account<Escrow> the compiler checked (this program's,
     // of this type), so its stored seeds are the ones it was made at.
@@ -143,24 +141,19 @@ fn settle(e: &mut Escrow, escrow: &mut Account, maker: &mut Account, vault: &mut
     if status != 0 {
         return status;
     }
-    let status = token_close_account(vault, maker, escrow, token, 4);
-    if status != 0 {
-        return status;
-    }
-    // Close the escrow: no lamports, and no maker, so nothing later in the
-    // same transaction can use it before the runtime removes it.
-    for i in 0..4 {
-        store_u64(e.maker.as_ptr() + 8 * i, 0);
-    }
-    move_lamports(escrow, maker, escrow.lamports);
-    0
+    token_close_account(vault, maker, escrow, token, 4)
 }
 
 #[accounts]
 struct Take {
     #[signer]
     taker: Account,
+    // Its maker and vault must be the ones passed; once the instruction
+    // succeeds it's closed, its rent to the maker, its data zeroed.
     #[writable]
+    #[has_one(maker, EscrowError::NotTheMaker)]
+    #[has_one(vault, EscrowError::NotTheVault)]
+    #[close(to = maker)]
     escrow: Account<Escrow>,
     /// Gets the escrow's and the vault's rent back.
     #[writable]
@@ -194,12 +187,6 @@ fn take(a: &Take) -> u64 {
     let vault = adopt(a.vault as u64);
     let token = adopt(a.token_program as u64);
     let e = a.escrow;
-    if !key_eq(e.maker.as_ptr(), key(maker)) {
-        return EscrowError::NotTheMaker;
-    }
-    if !key_eq(e.vault.as_ptr(), key(vault)) {
-        return EscrowError::NotTheVault;
-    }
     if !key_eq(token_account(maker_b).mint.as_ptr(), e.mint_b.as_ptr()) {
         return EscrowError::NotMintB;
     }
@@ -216,6 +203,9 @@ struct Cancel {
     #[writable]
     maker: Account,
     #[writable]
+    #[has_one(maker, EscrowError::NotTheMaker)]
+    #[has_one(vault, EscrowError::NotTheVault)]
+    #[close(to = maker)]
     escrow: Account<Escrow>,
     /// The maker's token account of mint A, to get the offer back.
     #[writable]
@@ -234,12 +224,5 @@ fn cancel(a: &Cancel) -> u64 {
     let maker_a = adopt(a.maker_a as u64);
     let vault = adopt(a.vault as u64);
     let token = adopt(a.token_program as u64);
-    let e = a.escrow;
-    if !key_eq(e.maker.as_ptr(), key(maker)) {
-        return EscrowError::NotTheMaker;
-    }
-    if !key_eq(e.vault.as_ptr(), key(vault)) {
-        return EscrowError::NotTheVault;
-    }
-    settle(e, escrow, maker, vault, maker_a, token)
+    settle(a.escrow, escrow, maker, vault, maker_a, token)
 }
