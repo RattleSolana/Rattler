@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 (2026-12-19)
+
+On rattlec 0.4.0 (f8f0eee). The second factory pilot (examples/auction),
+its review fixes, and what both taught the blank template and the docs.
 
 ### Added
 
