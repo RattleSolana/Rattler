@@ -1,0 +1,30 @@
+{
+  "instructions": {
+    "approve": {
+      "calls": 2,
+      "max": 499,
+      "median": 470,
+      "min": 470
+    },
+    "create": {
+      "calls": 14,
+      "max": 10952,
+      "median": 5294,
+      "min": 4684
+    },
+    "execute": {
+      "calls": 2,
+      "max": 7682,
+      "median": 6182,
+      "min": 6182
+    },
+    "propose": {
+      "calls": 11,
+      "max": 13808,
+      "median": 10808,
+      "min": 7702
+    }
+  },
+  "program": "{{name}}",
+  "size": 52776
+}

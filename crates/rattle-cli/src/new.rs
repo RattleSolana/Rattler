@@ -1,4 +1,4 @@
-//! `rattle new <name> [--template counter|token|amm|escrow|vault]`: a project from a
+//! `rattle new <name> [--template counter|token|amm|escrow|vault|staking|multisig]`: a project from a
 //! template. Templates live in templates/ and are built into the tool;
 //! `{{name}}` and `{{template}}` in them become the project's name and the
 //! template's.
@@ -75,6 +75,26 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
             ("tests/ts/vault.test.ts", include_str!("../../../templates/vault/tests/ts/vault.test.ts")),
         ],
     ),
+    (
+        "staking",
+        "staking a mint for rewards per second: a reward-per-token accumulator, u128 maths, a cooldown before unstaking, attack tests",
+        &[
+            ("src/lib.rt", include_str!("../../../templates/staking/src/lib.rt")),
+            ("tests/tests/program.rs", include_str!("../../../templates/staking/tests/tests/program.rs")),
+            ("bench.json", include_str!("../../../templates/staking/bench.json")),
+            ("tests/ts/staking.test.ts", include_str!("../../../templates/staking/tests/ts/staking.test.ts")),
+        ],
+    ),
+    (
+        "multisig",
+        "an m-of-n multisig that runs a stored call to another program: accounts after the declared ones, a vault that signs, attack tests",
+        &[
+            ("src/lib.rt", include_str!("../../../templates/multisig/src/lib.rt")),
+            ("tests/tests/program.rs", include_str!("../../../templates/multisig/tests/tests/program.rs")),
+            ("bench.json", include_str!("../../../templates/multisig/bench.json")),
+            ("tests/ts/multisig.test.ts", include_str!("../../../templates/multisig/tests/ts/multisig.test.ts")),
+        ],
+    ),
 ];
 
 /// Writes a new project named `name` from `template` into `dir`.
@@ -99,7 +119,7 @@ pub fn create(dir: &Path, name: &str, template: &str) -> Result<(), String> {
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let o = Opts::parse(args, &["template"], &[])?;
-    let name = o.positional.first().ok_or("`rattle new` needs a name: `rattle new my-program [--template counter|token|amm|escrow|vault]`")?;
+    let name = o.positional.first().ok_or("`rattle new` needs a name: `rattle new my-program [--template counter|token|amm|escrow|vault|staking|multisig]`")?;
     let template = o.get("template").unwrap_or("counter");
     create(Path::new(name), name, template)?;
     let about = TEMPLATES.iter().find(|t| t.0 == template).map(|t| t.1).unwrap_or("");

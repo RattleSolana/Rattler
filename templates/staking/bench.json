@@ -1,0 +1,48 @@
+{
+  "instructions": {
+    "claim": {
+      "calls": 8,
+      "max": 17956,
+      "median": 8957,
+      "min": 5541
+    },
+    "create_pool": {
+      "calls": 13,
+      "max": 50639,
+      "median": 43139,
+      "min": 38639
+    },
+    "fund": {
+      "calls": 7,
+      "max": 2149,
+      "median": 2149,
+      "min": 2149
+    },
+    "open": {
+      "calls": 13,
+      "max": 10316,
+      "median": 4316,
+      "min": 4316
+    },
+    "request_unstake": {
+      "calls": 1,
+      "max": 2400,
+      "median": 2400,
+      "min": 2400
+    },
+    "stake": {
+      "calls": 12,
+      "max": 10125,
+      "median": 4125,
+      "min": 4125
+    },
+    "unstake": {
+      "calls": 1,
+      "max": 8551,
+      "median": 8551,
+      "min": 8551
+    }
+  },
+  "program": "{{name}}",
+  "size": 82688
+}

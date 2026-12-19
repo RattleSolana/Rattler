@@ -1,0 +1,364 @@
+#![dialect(Rust)]
+//! {{name}}: an m-of-n multisig that runs a stored call to another program.
+//!
+//! A multisig has up to 5 owners and a threshold. Any owner proposes a
+//! call (a program, up to 8 accounts and up to 64 bytes of data); owners
+//! approve it; once enough have, anyone may execute it, once. The call is
+//! made by the multisig's vault, a program address, ("vault", multisig),
+//! that holds the multisig's SOL and tokens and signs for them only in an
+//! executed proposal.
+//!
+//!   0  create(id, threshold)     [creator sw, multisig w @("multisig", creator, args.id), system program]
+//!                                 then the owners, 1 to 5
+//!   1  propose(index, data_len, data0..data3)
+//!                                 [proposer sw, multisig w, proposal w @("proposal", multisig, args.index),
+//!                                  vault @("vault", multisig), system program]
+//!                                 then the program to call, then the call's accounts, in order,
+//!                                 as writable as the call needs
+//!   2  approve()                 [owner s, multisig, proposal w]
+//!   3  execute()                 [executor s, multisig, proposal w, vault @("vault", multisig)]
+//!                                 then the program and the call's accounts, as proposed
+//!
+//! The program and the call's accounts follow the declared accounts, where
+//! an account may appear again (the vault, or the system program, say).
+//!
+//! A proposal's index is the multisig's count of proposals, so each has its
+//! own address. The data is four u128 arguments, little-endian, of which
+//! the first `data_len` bytes are the call's. Only the vault signs the
+//! call: an account passed as a signer to `propose` isn't recorded as one.
+//! The owners and threshold are fixed at creation, and a proposal can't
+//! call this program.
+
+use sol::*;
+
+mod rattle;
+use rattle::accounts::*;
+use rattle::cpi::*;
+use rattle::pda;
+use rattle::USER_HEAP;
+
+/// Most owners a multisig has.
+const MAX_OWNERS: u64 = 5;
+/// Most accounts a proposed call takes.
+const CALL_ACCOUNTS: u64 = 8;
+/// Most bytes of data a proposed call takes.
+const CALL_DATA: u64 = 64;
+
+/// The accounts `create`, `propose` and `execute` declare, before the ones
+/// that follow them: for `propose` and `execute`, the program to call,
+/// then the call's accounts.
+const CREATE_DECLARED: u64 = 3;
+const PROPOSE_DECLARED: u64 = 5;
+const EXECUTE_DECLARED: u64 = 4;
+
+#[repr(C)]
+struct Multisig {
+    creator: Pubkey,
+    /// The owners' keys, 32 bytes each; the first `n_owners` are used.
+    owners: [u8; 160],
+    id: u64,
+    /// How many proposals there have been: the next one's index.
+    proposals: u64,
+    n_owners: u8,
+    threshold: u8,
+    bump: u8,
+}
+
+#[repr(C)]
+struct Proposal {
+    multisig: Pubkey,
+    proposer: Pubkey,
+    /// The program to call.
+    program: Pubkey,
+    /// The call's accounts' keys, 32 bytes each; the first `n_accounts`.
+    keys: [u8; 256],
+    index: u64,
+    data: [u8; 64],
+    data_len: u64,
+    n_accounts: u8,
+    /// Bit i: the call's account i is writable.
+    writable: u8,
+    /// Bit i: the call's account i is the vault, which signs.
+    signer: u8,
+    /// Bit j: owner j approved.
+    approvals: u8,
+    executed: bool,
+}
+
+/// The multisig's errors: codes from 6000, names in the IDL and the log.
+#[error]
+enum MultisigError {
+    /// A multisig has 1 to 5 owners and a threshold from 1 to their number.
+    BadThreshold,
+    /// An owner is listed twice.
+    RepeatedOwner,
+    /// The signer isn't one of the multisig's owners.
+    NotAnOwner,
+    /// A proposal's index must be the multisig's count of proposals.
+    WrongIndex,
+    /// A call takes at most 8 accounts and 64 bytes of data.
+    CallTooBig,
+    /// A proposal can't call this program.
+    CallsItself,
+    /// The proposal belongs to another multisig.
+    NotThisMultisig,
+    /// The proposal has been executed.
+    AlreadyExecuted,
+    /// Fewer owners approved than the threshold.
+    NotEnoughApprovals,
+    /// The program passed isn't the one the proposal calls.
+    WrongProgram,
+    /// The accounts after the declared ones aren't the proposal's, in order.
+    WrongAccounts,
+}
+
+/// The index of the owner whose key is at `key`, or MAX_OWNERS.
+fn owner_index(m: &Multisig, key: u64) -> u64 {
+    for i in 0..m.n_owners as u64 {
+        if key_eq(m.owners.as_ptr() + 32 * i, key) {
+            return i;
+        }
+    }
+    MAX_OWNERS
+}
+
+/// How many bits of `bits` are set.
+fn count_bits(bits: u8) -> u64 {
+    let mut n: u64 = 0;
+    for i in 0..8 {
+        n += (bits as u64 >> i) & 1;
+    }
+    n
+}
+
+#[accounts]
+struct Create {
+    #[signer]
+    #[writable]
+    creator: Account,
+    #[seeds("multisig", creator, args.id)]
+    #[writable]
+    multisig: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Creates the creator's multisig number `id`, owned by the accounts that
+/// follow the declared ones, `threshold` of whom must approve a call.
+#[instruction(0)]
+fn create(a: &Create, id: u64, threshold: u8) -> u64 {
+    let creator = adopt(a.creator as u64);
+    let multisig = adopt(a.multisig as u64);
+    let system = adopt(a.system_program as u64);
+    let n = account_count() - CREATE_DECLARED;
+    if n == 0 || n > MAX_OWNERS || threshold == 0 || threshold as u64 > n {
+        return MultisigError::BadThreshold;
+    }
+    // The owners' keys, read before any call can move the input.
+    let owners = USER_HEAP + 64;
+    for i in 0..n {
+        let k = nth_account(CREATE_DECLARED + i).key.as_ptr();
+        for j in 0..i {
+            if key_eq(owners + 32 * j, k) {
+                return MultisigError::RepeatedOwner;
+            }
+        }
+        memcpy(owners + 32 * i, k, 32);
+    }
+    let bump = a.multisig_bump as u8;
+    store_u64(USER_HEAP, id);
+    pda::seed(0, "multisig".as_ptr(), 8);
+    pda::seed(1, key(creator), 32);
+    pda::seed(2, USER_HEAP, 8);
+    pda::with_bump(3, bump);
+    let space = 8 + Multisig::SIZE;
+    let status = system_create_account(creator, multisig, system, rent_exempt(space), space, a.program_id, 4);
+    if status != 0 {
+        return status;
+    }
+    set_discriminator(multisig, "account:Multisig");
+    let m = Multisig::at(typed_data(multisig));
+    memcpy(m.creator.as_ptr(), key(creator), 32);
+    memcpy(m.owners.as_ptr(), owners, 32 * n);
+    m.id = id;
+    m.proposals = 0;
+    m.n_owners = n as u8;
+    m.threshold = threshold;
+    m.bump = bump;
+    0
+}
+
+#[accounts]
+struct Propose {
+    #[signer]
+    #[writable]
+    proposer: Account,
+    #[writable]
+    multisig: Account<Multisig>,
+    #[seeds("proposal", multisig, args.index)]
+    #[writable]
+    proposal: Account,
+    /// The address that will sign the call.
+    #[seeds("vault", multisig)]
+    vault: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Proposes calling the program that follows the declared accounts, with
+/// the accounts after it and the first `data_len` bytes of data0..data3;
+/// the proposer approves it.
+#[instruction(1)]
+fn propose(a: &Propose, index: u64, data_len: u8, data0: u128, data1: u128, data2: u128, data3: u128) -> u64 {
+    let proposer = adopt(a.proposer as u64);
+    let proposal = adopt(a.proposal as u64);
+    let system = adopt(a.system_program as u64);
+    let m = a.multisig;
+    let who = owner_index(m, key(proposer));
+    if who == MAX_OWNERS {
+        return MultisigError::NotAnOwner;
+    }
+    if index != m.proposals {
+        return MultisigError::WrongIndex;
+    }
+    if account_count() <= PROPOSE_DECLARED {
+        return MultisigError::WrongProgram;
+    }
+    let n = account_count() - PROPOSE_DECLARED - 1;
+    if n > CALL_ACCOUNTS || data_len as u64 > CALL_DATA {
+        return MultisigError::CallTooBig;
+    }
+    let program = nth_account(PROPOSE_DECLARED);
+    if !program.executable {
+        return MultisigError::WrongProgram;
+    }
+    if key_eq(program.key.as_ptr(), a.program_id) {
+        return MultisigError::CallsItself;
+    }
+    memcpy(USER_HEAP + 8, program.key.as_ptr(), 32);
+    // The call's accounts, read before the call below can move the input:
+    // keys at USER_HEAP + 64, writable and signer bits.
+    let keys = USER_HEAP + 64;
+    let mut writable: u64 = 0;
+    let mut signer: u64 = 0;
+    for i in 0..n {
+        let acc = nth_account(PROPOSE_DECLARED + 1 + i);
+        memcpy(keys + 32 * i, acc.key.as_ptr(), 32);
+        if acc.is_writable {
+            writable |= 1 << i;
+        }
+        if key_eq(acc.key.as_ptr(), a.vault.key.as_ptr()) {
+            signer |= 1 << i;
+        }
+    }
+    store_u64(USER_HEAP, index);
+    pda::seed(0, "proposal".as_ptr(), 8);
+    pda::seed(1, a.multisig_info.key.as_ptr(), 32);
+    pda::seed(2, USER_HEAP, 8);
+    pda::with_bump(3, a.proposal_bump as u8);
+    let space = 8 + Proposal::SIZE;
+    let status = system_create_account(proposer, proposal, system, rent_exempt(space), space, a.program_id, 4);
+    if status != 0 {
+        return status;
+    }
+    set_discriminator(proposal, "account:Proposal");
+    let p = Proposal::at(typed_data(proposal));
+    memcpy(p.multisig.as_ptr(), a.multisig_info.key.as_ptr(), 32);
+    memcpy(p.proposer.as_ptr(), key(proposer), 32);
+    memcpy(p.program.as_ptr(), USER_HEAP + 8, 32);
+    memcpy(p.keys.as_ptr(), keys, 32 * n);
+    p.index = index;
+    store_u128(p.data.as_ptr(), data0);
+    store_u128(p.data.as_ptr() + 16, data1);
+    store_u128(p.data.as_ptr() + 32, data2);
+    store_u128(p.data.as_ptr() + 48, data3);
+    p.data_len = data_len as u64;
+    p.n_accounts = n as u8;
+    p.writable = writable as u8;
+    p.signer = signer as u8;
+    p.approvals = (1 << who) as u8;
+    p.executed = false;
+    m.proposals = index + 1;
+    0
+}
+
+#[accounts]
+struct Approve {
+    #[signer]
+    owner: Account,
+    multisig: Account<Multisig>,
+    #[writable]
+    proposal: Account<Proposal>,
+}
+
+/// Approves the proposal; approving twice counts once.
+#[instruction(2)]
+fn approve(a: &Approve) -> u64 {
+    let m = a.multisig;
+    let p = a.proposal;
+    if !key_eq(p.multisig.as_ptr(), a.multisig_info.key.as_ptr()) {
+        return MultisigError::NotThisMultisig;
+    }
+    if p.executed {
+        return MultisigError::AlreadyExecuted;
+    }
+    let who = owner_index(m, a.owner.key.as_ptr());
+    if who == MAX_OWNERS {
+        return MultisigError::NotAnOwner;
+    }
+    p.approvals = (p.approvals as u64 | (1 << who)) as u8;
+    0
+}
+
+#[accounts]
+struct Execute {
+    #[signer]
+    executor: Account,
+    multisig: Account<Multisig>,
+    #[writable]
+    proposal: Account<Proposal>,
+    #[seeds("vault", multisig)]
+    vault: Account,
+}
+
+/// Makes the proposal's call, signed by the vault, once enough owners have
+/// approved it. Anyone may execute it.
+#[instruction(3)]
+fn execute(a: &Execute) -> u64 {
+    let m = a.multisig;
+    let p = a.proposal;
+    if !key_eq(p.multisig.as_ptr(), a.multisig_info.key.as_ptr()) {
+        return MultisigError::NotThisMultisig;
+    }
+    if p.executed {
+        return MultisigError::AlreadyExecuted;
+    }
+    if count_bits(p.approvals) < m.threshold as u64 {
+        return MultisigError::NotEnoughApprovals;
+    }
+    let n = p.n_accounts as u64;
+    if account_count() != EXECUTE_DECLARED + 1 + n {
+        return MultisigError::WrongAccounts;
+    }
+    let program = nth_account(EXECUTE_DECLARED);
+    if !key_eq(program.key.as_ptr(), p.program.as_ptr()) {
+        return MultisigError::WrongProgram;
+    }
+    // Executed before the call, so the call can't execute it again.
+    p.executed = true;
+    for i in 0..n {
+        let acc = nth_account(EXECUTE_DECLARED + 1 + i);
+        let k = p.keys.as_ptr() + 32 * i;
+        if !key_eq(acc.key.as_ptr(), k) {
+            return MultisigError::WrongAccounts;
+        }
+        meta(i, k, (p.writable as u64 >> i) & 1 == 1, (p.signer as u64 >> i) & 1 == 1);
+        info(i, acc);
+    }
+    info(n, program);
+    memcpy(DATA, p.data.as_ptr(), p.data_len);
+    pda::seed(0, "vault".as_ptr(), 5);
+    pda::seed(1, a.multisig_info.key.as_ptr(), 32);
+    pda::with_bump(2, a.vault_bump as u8);
+    call(p.program.as_ptr(), n, p.data_len, n + 1, 3)
+}

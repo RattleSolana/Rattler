@@ -1,0 +1,439 @@
+#![dialect(Rust)]
+//! {{name}}: stake tokens of one mint, earn tokens of another by the second.
+//!
+//! A pool pays `reward_rate` reward tokens a second, shared among stakers
+//! by how much each has staked. Rewards accrue to a "reward per staked
+//! token" that only grows; each stake remembers the value it was last
+//! settled at, so what it earned since is its amount times the difference.
+//! Unstaking takes two steps: a request stops the tokens earning and starts
+//! a cooldown; after it, they can be taken out.
+//!
+//!   0  create_pool(reward_rate, cooldown)  the admin's pool for a pair of mints
+//!   1  fund(amount)                        anyone adds reward tokens
+//!   2  open()                              a staker's stake account
+//!   3  stake(amount)
+//!   4  claim()                             rewards earned so far, as far as the pool holds them
+//!   5  request_unstake(amount)             stops `amount` earning; starts the cooldown
+//!   6  unstake()                           takes the requested tokens out, once cooled down
+//!
+//! Addresses: the pool ("pool", stake_mint, reward_mint); its authority
+//! ("authority", pool), which owns both vaults and signs for them; a
+//! staker's stake ("stake", pool, owner). The time is the clock sysvar's.
+
+use sol::*;
+
+mod rattle;
+use rattle::accounts::*;
+use rattle::cpi::*;
+use rattle::math::*;
+use rattle::pda;
+use rattle::sysvar;
+use rattle::token::*;
+
+/// Rewards per staked token are kept scaled by this, for precision.
+const SCALE: u128 = 1_000_000_000_000;
+/// The highest reward rate, per second: keeps the u128 sums in range.
+const MAX_RATE: u64 = 1_000_000_000_000;
+
+#[repr(C)]
+struct Pool {
+    admin: Pubkey,
+    stake_mint: Pubkey,
+    reward_mint: Pubkey,
+    stake_vault: Pubkey,
+    reward_vault: Pubkey,
+    /// Reward tokens a second, shared by stake.
+    reward_rate: u64,
+    /// Seconds between an unstake request and the tokens coming out.
+    cooldown: u64,
+    total_staked: u64,
+    /// When rewards were last added up (Unix seconds).
+    last_update: u64,
+    /// Rewards per staked token since the pool began, times SCALE.
+    reward_per_token: u128,
+    authority_bump: u8,
+}
+
+#[repr(C)]
+struct Stake {
+    owner: Pubkey,
+    pool: Pubkey,
+    /// Tokens staked and earning.
+    amount: u64,
+    /// The pool's reward_per_token when this stake was last settled.
+    paid_per_token: u128,
+    /// Rewards earned and not yet claimed.
+    earned: u64,
+    /// Tokens requested out, not earning, waiting for the cooldown.
+    unstaking: u64,
+    /// When they can be taken out (Unix seconds).
+    unstake_at: u64,
+}
+
+/// The pool's errors: codes from 6000, names in the IDL and the log.
+#[error]
+enum StakingError {
+    /// The reward rate is above the most a pool pays a second.
+    RateTooHigh,
+    /// An amount must be more than zero.
+    ZeroAmount,
+    /// The account isn't the pool's vault of that kind.
+    WrongVault,
+    /// More than is staked.
+    NotEnoughStaked,
+    /// The cooldown hasn't passed.
+    StillCoolingDown,
+    /// No tokens were requested out.
+    NothingToUnstake,
+}
+
+/// Adds up the rewards since the last update into reward_per_token.
+fn update(p: &mut Pool, now: u64) {
+    if now <= p.last_update {
+        return;
+    }
+    if p.total_staked > 0 {
+        let paid = p.reward_rate as u128 * (now - p.last_update) as u128;
+        p.reward_per_token += mul_div_down_128(paid, SCALE, p.total_staked as u128);
+    }
+    p.last_update = now;
+}
+
+/// Moves what `s` earned since it was last settled into `earned`.
+fn settle(p: &Pool, s: &mut Stake) {
+    let gained = mul_div_down_128(s.amount as u128, p.reward_per_token - s.paid_per_token, SCALE);
+    s.earned += narrow(gained);
+    s.paid_per_token = p.reward_per_token;
+}
+
+/// Sets the authority's seeds, ("authority", pool, bump): 3 to sign with.
+fn authority_signs(pool: u64, bump: u8) {
+    pda::seed(0, "authority".as_ptr(), 9);
+    pda::seed(1, pool, 32);
+    pda::with_bump(2, bump);
+}
+
+#[accounts]
+struct CreatePool {
+    #[signer]
+    #[writable]
+    admin: Account,
+    #[seeds("pool", stake_mint, reward_mint)]
+    #[writable]
+    pool: Account,
+    #[seeds("authority", pool)]
+    authority: Account,
+    #[mint]
+    stake_mint: Account,
+    // A different mint: no account may be passed twice.
+    #[mint]
+    reward_mint: Account,
+    /// The authority's associated token account of the stake mint.
+    #[writable]
+    stake_vault: Account,
+    /// The authority's associated token account of the reward mint.
+    #[writable]
+    reward_vault: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+    #[address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")]
+    associated_token_program: Account,
+}
+
+/// Creates the pool paying `reward_rate` a second, with an unstaking
+/// `cooldown` in seconds, and its two vaults.
+#[instruction(0)]
+fn create_pool(a: &CreatePool, reward_rate: u64, cooldown: u64) -> u64 {
+    let admin = adopt(a.admin as u64);
+    let pool = adopt(a.pool as u64);
+    let authority = adopt(a.authority as u64);
+    let stake_mint = adopt(a.stake_mint as u64);
+    let reward_mint = adopt(a.reward_mint as u64);
+    let stake_vault = adopt(a.stake_vault as u64);
+    let reward_vault = adopt(a.reward_vault as u64);
+    let system = adopt(a.system_program as u64);
+    let token = adopt(a.token_program as u64);
+    let ata = adopt(a.associated_token_program as u64);
+    if reward_rate > MAX_RATE {
+        return StakingError::RateTooHigh;
+    }
+    pda::seed(0, "pool".as_ptr(), 4);
+    pda::seed(1, key(stake_mint), 32);
+    pda::seed(2, key(reward_mint), 32);
+    pda::with_bump(3, a.pool_bump as u8);
+    let space = 8 + Pool::SIZE;
+    let status = system_create_account(admin, pool, system, rent_exempt(space), space, a.program_id, 4);
+    if status != 0 {
+        return status;
+    }
+    // The associated token program checks each vault's address.
+    let status = ata_create(admin, stake_vault, authority, stake_mint, system, token, ata);
+    if status != 0 {
+        return status;
+    }
+    let status = ata_create(admin, reward_vault, authority, reward_mint, system, token, ata);
+    if status != 0 {
+        return status;
+    }
+    set_discriminator(pool, "account:Pool");
+    let p = Pool::at(typed_data(pool));
+    memcpy(p.admin.as_ptr(), key(admin), 32);
+    memcpy(p.stake_mint.as_ptr(), key(stake_mint), 32);
+    memcpy(p.reward_mint.as_ptr(), key(reward_mint), 32);
+    memcpy(p.stake_vault.as_ptr(), key(stake_vault), 32);
+    memcpy(p.reward_vault.as_ptr(), key(reward_vault), 32);
+    p.reward_rate = reward_rate;
+    p.cooldown = cooldown;
+    p.total_staked = 0;
+    p.last_update = 0;
+    p.reward_per_token = 0;
+    p.authority_bump = a.authority_bump as u8;
+    0
+}
+
+#[accounts]
+struct Fund {
+    #[signer]
+    funder: Account,
+    pool: Account<Pool>,
+    #[token(authority = funder)]
+    #[writable]
+    from: Account,
+    #[writable]
+    reward_vault: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Adds `amount` reward tokens to the pool.
+#[instruction(1)]
+fn fund(a: &Fund, amount: u64) -> u64 {
+    let funder = adopt(a.funder as u64);
+    let from = adopt(a.from as u64);
+    let reward_vault = adopt(a.reward_vault as u64);
+    let token = adopt(a.token_program as u64);
+    if amount == 0 {
+        return StakingError::ZeroAmount;
+    }
+    if !key_eq(key(reward_vault), a.pool.reward_vault.as_ptr()) {
+        return StakingError::WrongVault;
+    }
+    token_transfer(from, reward_vault, funder, token, amount, 0)
+}
+
+#[accounts]
+struct Open {
+    #[signer]
+    #[writable]
+    owner: Account,
+    pool: Account<Pool>,
+    #[seeds("stake", pool, owner)]
+    #[writable]
+    stake: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Creates the signer's stake account in the pool.
+#[instruction(2)]
+fn open(a: &Open) -> u64 {
+    let owner = adopt(a.owner as u64);
+    let stake = adopt(a.stake as u64);
+    let system = adopt(a.system_program as u64);
+    pda::seed(0, "stake".as_ptr(), 5);
+    pda::seed(1, a.pool_info.key.as_ptr(), 32);
+    pda::seed(2, key(owner), 32);
+    pda::with_bump(3, a.stake_bump as u8);
+    let space = 8 + Stake::SIZE;
+    // Fails if it exists: one stake account per owner and pool.
+    let status = system_create_account(owner, stake, system, rent_exempt(space), space, a.program_id, 4);
+    if status != 0 {
+        return status;
+    }
+    set_discriminator(stake, "account:Stake");
+    let s = Stake::at(typed_data(stake));
+    memcpy(s.owner.as_ptr(), key(owner), 32);
+    memcpy(s.pool.as_ptr(), a.pool_info.key.as_ptr(), 32);
+    s.amount = 0;
+    s.paid_per_token = a.pool.reward_per_token;
+    s.earned = 0;
+    s.unstaking = 0;
+    s.unstake_at = 0;
+    0
+}
+
+#[accounts]
+struct StakeTokens {
+    #[signer]
+    owner: Account,
+    #[writable]
+    pool: Account<Pool>,
+    // Only the signer's own stake in this pool is at these seeds.
+    #[seeds("stake", pool, owner)]
+    #[writable]
+    stake: Account<Stake>,
+    #[token(authority = owner)]
+    #[writable]
+    from: Account,
+    #[writable]
+    stake_vault: Account,
+    #[address("SysvarC1ock11111111111111111111111111111111")]
+    clock: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Stakes `amount` tokens of the stake mint.
+#[instruction(3)]
+fn stake(a: &StakeTokens, amount: u64) -> u64 {
+    let owner = adopt(a.owner as u64);
+    let from = adopt(a.from as u64);
+    let stake_vault = adopt(a.stake_vault as u64);
+    let token = adopt(a.token_program as u64);
+    let p = a.pool;
+    let s = a.stake;
+    if amount == 0 {
+        return StakingError::ZeroAmount;
+    }
+    if !key_eq(key(stake_vault), p.stake_vault.as_ptr()) {
+        return StakingError::WrongVault;
+    }
+    update(p, sysvar::unix_timestamp(adopt(a.clock as u64)));
+    settle(p, s);
+    let status = token_transfer(from, stake_vault, owner, token, amount, 0);
+    if status != 0 {
+        return status;
+    }
+    s.amount += amount;
+    p.total_staked += amount;
+    0
+}
+
+#[accounts]
+struct Claim {
+    #[signer]
+    owner: Account,
+    #[writable]
+    pool: Account<Pool>,
+    #[seeds("stake", pool, owner)]
+    #[writable]
+    stake: Account<Stake>,
+    /// Where the rewards go: a token account of the reward mint.
+    #[writable]
+    to: Account,
+    #[writable]
+    reward_vault: Account,
+    #[seeds("authority", pool)]
+    authority: Account,
+    #[address("SysvarC1ock11111111111111111111111111111111")]
+    clock: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Pays the rewards earned so far, as far as the reward vault holds them;
+/// any rest stays earned.
+#[instruction(4)]
+fn claim(a: &Claim) -> u64 {
+    let to = adopt(a.to as u64);
+    let reward_vault = adopt(a.reward_vault as u64);
+    let authority = adopt(a.authority as u64);
+    let token = adopt(a.token_program as u64);
+    let p = a.pool;
+    let s = a.stake;
+    if !key_eq(key(reward_vault), p.reward_vault.as_ptr()) {
+        return StakingError::WrongVault;
+    }
+    update(p, sysvar::unix_timestamp(adopt(a.clock as u64)));
+    settle(p, s);
+    let pay = min(s.earned, token_account(reward_vault).amount);
+    if pay == 0 {
+        return 0;
+    }
+    s.earned -= pay;
+    authority_signs(a.pool_info.key.as_ptr(), p.authority_bump);
+    // SPL Token checks that `to` is of the vault's mint.
+    token_transfer(reward_vault, to, authority, token, pay, 3)
+}
+
+#[accounts]
+struct RequestUnstake {
+    #[signer]
+    owner: Account,
+    #[writable]
+    pool: Account<Pool>,
+    #[seeds("stake", pool, owner)]
+    #[writable]
+    stake: Account<Stake>,
+    #[address("SysvarC1ock11111111111111111111111111111111")]
+    clock: Account,
+}
+
+/// Stops `amount` of the stake earning and starts the cooldown for all the
+/// tokens waiting to come out.
+#[instruction(5)]
+fn request_unstake(a: &RequestUnstake, amount: u64) -> u64 {
+    let p = a.pool;
+    let s = a.stake;
+    if amount == 0 {
+        return StakingError::ZeroAmount;
+    }
+    if amount > s.amount {
+        return StakingError::NotEnoughStaked;
+    }
+    let now = sysvar::unix_timestamp(adopt(a.clock as u64));
+    update(p, now);
+    settle(p, s);
+    s.amount -= amount;
+    p.total_staked -= amount;
+    s.unstaking += amount;
+    s.unstake_at = now + p.cooldown;
+    0
+}
+
+#[accounts]
+struct Unstake {
+    #[signer]
+    owner: Account,
+    pool: Account<Pool>,
+    #[seeds("stake", pool, owner)]
+    #[writable]
+    stake: Account<Stake>,
+    /// Where the tokens go: a token account of the stake mint.
+    #[writable]
+    to: Account,
+    #[writable]
+    stake_vault: Account,
+    #[seeds("authority", pool)]
+    authority: Account,
+    #[address("SysvarC1ock11111111111111111111111111111111")]
+    clock: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Takes the requested tokens out, once the cooldown has passed.
+#[instruction(6)]
+fn unstake(a: &Unstake) -> u64 {
+    let to = adopt(a.to as u64);
+    let stake_vault = adopt(a.stake_vault as u64);
+    let authority = adopt(a.authority as u64);
+    let token = adopt(a.token_program as u64);
+    let p = a.pool;
+    let s = a.stake;
+    if !key_eq(key(stake_vault), p.stake_vault.as_ptr()) {
+        return StakingError::WrongVault;
+    }
+    if s.unstaking == 0 {
+        return StakingError::NothingToUnstake;
+    }
+    if sysvar::unix_timestamp(adopt(a.clock as u64)) < s.unstake_at {
+        return StakingError::StillCoolingDown;
+    }
+    let amount = s.unstaking;
+    s.unstaking = 0;
+    authority_signs(a.pool_info.key.as_ptr(), p.authority_bump);
+    token_transfer(stake_vault, to, authority, token, amount, 3)
+}
