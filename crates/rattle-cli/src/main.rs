@@ -51,6 +51,22 @@ Docs: https://github.com/RattleSolana/Rattler/tree/main/docs
 ";
 
 fn main() -> ExitCode {
+    // `rattle idl | head` should end quietly when the reader goes away, as
+    // other command-line tools do, rather than panic on the broken pipe:
+    // Rust ignores SIGPIPE, so restore its default.
+    #[cfg(unix)]
+    {
+        extern "C" {
+            fn signal(signum: i32, handler: usize) -> usize;
+        }
+        const SIGPIPE: i32 = 13;
+        const SIG_DFL: usize = 0;
+        // SAFETY: sets one signal's disposition to its default, before any
+        // other thread starts.
+        unsafe {
+            signal(SIGPIPE, SIG_DFL);
+        }
+    }
     // The compiler recurses over the syntax tree: give it the stack the
     // rattle-svm command gives it.
     std::thread::Builder::new()
