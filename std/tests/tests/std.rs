@@ -141,6 +141,21 @@ fn begin_refuses_duplicate_accounts() {
 }
 
 #[test]
+fn nth_account_resolves_repeated_accounts() {
+    let mut t = T::new();
+    let p = t.payer.pubkey();
+    let (a, b) = (Address::new_unique(), Address::new_unique());
+    t.svm.set_account(a, Account { lamports: 1_000_000_000, data: vec![1; 100], owner: t.id, executable: false, rent_epoch: 0 }).unwrap();
+    // p, a, b, a again, p again: entries 3 and 4 are repeats in the input.
+    let metas = vec![AccountMeta::new(p, true), AccountMeta::new(a, false), AccountMeta::new_readonly(b, false), AccountMeta::new(a, false), AccountMeta::new(p, true)];
+    let logs = t.run(&[99, 7], metas, &[]).unwrap();
+    let keys: Vec<&String> = logs.iter().filter(|l| l.starts_with("Program log: ") && !l.contains(", ")).collect();
+    let want: Vec<String> = [p, a, b, a, p].iter().map(|k| format!("Program log: {k}")).collect();
+    assert_eq!(keys.iter().map(|s| s.as_str()).collect::<Vec<_>>(), want.iter().map(|s| s.as_str()).collect::<Vec<_>>(), "{logs:#?}");
+    assert!(has(&logs, &logged([5, 7, 0, 0, 0])), "{logs:#?}");
+}
+
+#[test]
 fn system_transfer_needs_the_senders_signature() {
     let mut t = T::new();
     let p = t.payer.pubkey();

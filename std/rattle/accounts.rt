@@ -104,6 +104,70 @@ pub fn account(input: u64, index: u64) -> &mut Account {
     Account::at(at)
 }
 
+/// Where the runtime maps the input region, for every program.
+pub const INPUT: u64 = 0x4_0000_0000;
+
+/// How many accounts the instruction was given: an `#[accounts]` struct's
+/// declared ones first, then any that follow them.
+pub fn account_count() -> u64 {
+    load_u64(INPUT)
+}
+
+/// Account `index` of all the instruction's accounts, counting the
+/// declared ones, without `begin`: so it works in an `#[instruction]`
+/// handler, for the accounts that follow the declared ones. An account
+/// passed more than once is resolved to its first appearance, so two
+/// indexes can give the same account. Aborts if there is no such account.
+/// Call it before any call that could resize an account.
+pub fn nth_account(index: u64) -> &mut Account {
+    let n = load_u64(INPUT);
+    if index >= n {
+        log("rattle::accounts: no such account");
+        abort();
+    }
+    let mut want = index;
+    loop {
+        let mut at = INPUT + 8;
+        let mut i: u64 = 0;
+        while i < want {
+            at = next_entry(at);
+            i += 1;
+        }
+        let dup = load_u8(at);
+        if dup == 0xff {
+            return Account::at(at);
+        }
+        // A repeat names the index of the account's first appearance.
+        want = dup as u64;
+    }
+}
+
+/// The entry after the one at `at`: a repeat takes 8 bytes, an account its
+/// header, data, growth room and padding.
+fn next_entry(at: u64) -> u64 {
+    if load_u8(at) != 0xff {
+        return at + 8;
+    }
+    let a = Account::at(at);
+    if a.original_data_len == 0 {
+        a.original_data_len = a.data_len as u32;
+    }
+    after(a)
+}
+
+/// The address of the instruction data, found without `begin` (repeated
+/// accounts allowed); its length is the 8 bytes before it.
+pub fn instruction_data() -> u64 {
+    let n = load_u64(INPUT);
+    let mut at = INPUT + 8;
+    let mut i: u64 = 0;
+    while i < n {
+        at = next_entry(at);
+        i += 1;
+    }
+    at + 8
+}
+
 /// The address of an account's data.
 pub fn data(a: &Account) -> u64 {
     a as u64 + Account::SIZE

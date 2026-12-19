@@ -19,6 +19,19 @@ fn word(data: u64, i: u64) -> u64 {
 }
 
 fn entrypoint(input: u64) -> u64 {
+    // Before `begin`, which refuses repeated accounts: tag 99 walks every
+    // account with nth_account, repeats included, and reads word 1.
+    let raw = instruction_data();
+    if load_u64(raw - 8) >= 16 && load_u64(raw) == 99 {
+        let n = account_count();
+        let mut i: u64 = 0;
+        while i < n {
+            log_pubkey(key(nth_account(i)));
+            i += 1;
+        }
+        log_u64(n, load_u64(raw + 8), 0, 0, 0);
+        return 0;
+    }
     if !begin(input, count(input)) {
         return 100;
     }
