@@ -2,7 +2,7 @@
 
 ## 0.1.1 (2026-12-19)
 
-On Rattle-Svm c2dc5ff.
+On Rattle-Svm 629cfaa.
 
 ### Security
 
@@ -23,9 +23,35 @@ On Rattle-Svm c2dc5ff.
   token account's size and frozen or uninitialized accounts, `#[seeds]`
   takes at most 15 seeds, and `#[error]` codes stay clear of the
   generated checks'.
+* Further fixes from the compiler's re-audits, also before any release
+  uses them: a Token-2022 multisig (355 bytes) is neither a mint nor a
+  token account; `#[init]` needs `#[signer]` or `#[seeds(..)]` and all-zero
+  data; `#[discriminator(0)]` and two types sharing a discriminator are
+  compile errors, and same-named types in different modules need their
+  own; `#[accounts]` structs and `Account<T>` types are matched by their
+  full module path, so seed arguments can't be read from another
+  struct's table; error codes mean one thing across modules; the IDL
+  gives each type its real discriminator.
 * Every template tests these: a token account passed as a mint, a
   Token-2022 mint with extensions passed as a token account, and an
-  account of another type passed as an `Account<T>`.
+  account of another type passed as an `Account<T>`; amm and escrow a
+  multisig passed as a mint (and, in escrow, as a token account); counter,
+  token, amm, escrow and vault creating an existing account again to take
+  it over.
+
+### Known issues
+
+Both are in the compiler, to be fixed in 0.1.2; no template or standard
+library code is affected.
+
+* The compiler library's `next_account` / `account` helpers (its
+  `lib/cpi.rt`, not Rattler's standard library) misread an account passed
+  again at the end of an instruction's account list. Don't use them on
+  accounts that could be duplicates: declare the accounts with
+  `#[accounts]`, which refuses duplicates.
+* `a[i] op= v` (`+=`, `-=`, ...) evaluates the index `i` twice. Don't give
+  it an index with side effects (a call that changes state): compute it
+  into a `let` first.
 
 ### Changes
 
