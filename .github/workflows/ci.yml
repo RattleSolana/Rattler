@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rattle:
+    name: The rattle tool and the IDL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rattle-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattle
+          path: target/release/rattle
+
+  std:
+    name: Standard library in Solana's VM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            std/tests/target
+          key: std-${{ runner.os }}-${{ hashFiles('std/tests/Cargo.lock', 'std/tests/rust-toolchain.toml') }}
+      - run: cargo test --release --locked
+        working-directory: std/tests
+
+  templates:
+    name: Templates, through `rattle new` and `rattle test`
+    needs: rattle
+    runs-on: ubuntu-latest
+    env:
+      # The three templates' tests share one build of their dependencies.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/template-target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rattle
+          path: bin
+      - run: chmod +x bin/rattle && echo "$PWD/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            template-target
+          key: templates-${{ runner.os }}-${{ hashFiles('templates/common/tests-Cargo.lock', 'templates/common/tests-rust-toolchain.toml') }}
+      - name: Make and test a project from each template
+        run: |
+          mkdir -p "$RUNNER_TEMP/projects" && cd "$RUNNER_TEMP/projects"
+          for t in counter token amm; do
+            rattle new "my-$t" --template "$t"
+            (cd "my-$t" && rattle test && rattle client)
+          done
+
+  clients:
+    name: Generated TypeScript clients
+    needs: rattle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rattle
+          path: bin
+      - run: chmod +x bin/rattle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm test
+        working-directory: clients
+        env:
+          RATTLE: ${{ github.workspace }}/bin/rattle

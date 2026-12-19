@@ -1,0 +1,42 @@
+name: Release
+
+# Builds the rattle tool for Linux, macOS and Windows when a version tag
+# (v0.1.0, ...) is pushed, and attaches the binaries to that tag's release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: rattle for ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, exe: rattle }
+          - { os: macos-14, target: aarch64-apple-darwin, exe: rattle }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: rattle.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked -p rattle-cli
+      - name: Package
+        shell: bash
+        run: |
+          name="rattle-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/release/${{ matrix.exe }}" LICENSE README.md "$name/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "$name.zip" "$name" >/dev/null
+            echo "ASSET=$name.zip" >> "$GITHUB_ENV"
+          else
+            tar czf "$name.tar.gz" "$name"
+            echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
+          fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ASSET }}
+          generate_release_notes: true
