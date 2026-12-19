@@ -537,6 +537,30 @@ fn emergency_unstake_forfeits_rewards_and_frees_the_tokens() {
     assert!(t.amount(&bob.r) >= 500 + COOLDOWN * RATE - 1, "{}", t.amount(&bob.r));
 }
 
+/// What emergency_unstake forfeits was counted as accrued, so once
+/// funding ran out it stayed in the reward vault for good, owed to no one.
+/// It goes back to the pool now: the stakers who stay earn it.
+#[test]
+fn forfeited_rewards_go_back_to_the_pool() {
+    let mut t = T::new(2_000);
+    let (alice, bob) = (t.staker(1_000), t.staker(1_000));
+    t.stake(&alice, 100).unwrap();
+    t.stake(&bob, 100).unwrap();
+    // Funding runs out at 200 seconds: 1,000 each, added up by Bob's claim.
+    t.set_time(START + 300);
+    t.claim(&bob).unwrap();
+    assert_eq!(t.amount(&bob.r), 1_000);
+    t.emergency_unstake(&alice).unwrap();
+    // Alice's 1,000 accrue to Bob over the next 100 seconds.
+    t.set_time(START + 500);
+    t.claim(&bob).unwrap();
+    assert!(t.amount(&bob.r) >= 1_999, "{}", t.amount(&bob.r));
+    t.set_time(START + 500 + COOLDOWN);
+    t.unstake(&alice).unwrap();
+    t.claim(&alice).unwrap();
+    assert_eq!(t.amount(&alice.r), 0, "forfeited");
+}
+
 #[test]
 fn refuses_a_cooldown_past_30_days() {
     let mut t = T::bare();

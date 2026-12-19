@@ -2,23 +2,23 @@
   "instructions": {
     "cancel": {
       "calls": 1,
-      "max": 4288,
-      "median": 4288,
-      "min": 4288
+      "max": 4286,
+      "median": 4286,
+      "min": 4286
     },
     "make": {
       "calls": 12,
-      "max": 32115,
-      "median": 26115,
-      "min": 23115
+      "max": 32109,
+      "median": 26109,
+      "min": 23109
     },
     "take": {
       "calls": 2,
-      "max": 6182,
-      "median": 6182,
-      "min": 6182
+      "max": 6178,
+      "median": 6178,
+      "min": 6178
     }
   },
   "program": "{{name}}",
-  "size": 68904
+  "size": 68936
 }

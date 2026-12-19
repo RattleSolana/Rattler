@@ -20,23 +20,23 @@
     },
     "create": {
       "calls": 19,
-      "max": 11706,
-      "median": 6403,
-      "min": 5158
+      "max": 11366,
+      "median": 6177,
+      "min": 4959
     },
     "execute": {
       "calls": 4,
-      "max": 8760,
-      "median": 5760,
-      "min": 5760
+      "max": 8147,
+      "median": 5147,
+      "min": 5147
     },
     "propose": {
       "calls": 16,
-      "max": 15193,
-      "median": 10693,
-      "min": 9166
+      "max": 14462,
+      "median": 9962,
+      "min": 8435
     }
   },
   "program": "{{name}}",
-  "size": 68432
+  "size": 68592
 }

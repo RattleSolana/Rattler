@@ -14,7 +14,7 @@
 //! and no sum of rewards can grow past what was put in. Even so, nothing
 //! about rewards can keep a staker's tokens in: `emergency_unstake` starts
 //! the cooldown for all of a stake without adding up rewards, forfeiting
-//! what it earned.
+//! what it earned, which goes back to the pool for the stakers who stay.
 //!
 //!   0  create_pool(reward_rate, cooldown)  the admin's pool for a pair of mints
 //!   1  fund(amount)                        anyone adds reward tokens
@@ -493,12 +493,29 @@ struct EmergencyUnstake {
 /// request_unstake does, but without adding up rewards: what the stake
 /// earned is forfeited, and nothing here can fail on reward maths, so a
 /// staker's tokens can always come out. The rewards since the pool's last
-/// update go to the stakers who stay.
+/// update go to the stakers who stay, and so does what the stake had
+/// earned before it: it goes back to the pool, to accrue again. (Its
+/// unsettled part is counted only when that can't overflow; otherwise
+/// it stays in the reward vault.)
 #[instruction(7)]
 fn emergency_unstake(a: &EmergencyUnstake) -> u64 {
     let p = a.pool;
     let s = a.stake;
     let now = sysvar::unix_timestamp(adopt(a.clock as u64));
+    // What it forfeits: its earned, and what it earned since it was last
+    // settled, if amount times the difference fits in a u128.
+    let mut forfeited = s.earned as u128;
+    let amount = s.amount as u128;
+    let diff = p.reward_per_token - s.paid_per_token;
+    let max: u128 = 0xffff_ffff_ffff_ffff;
+    let max = (max << 64) | max;
+    if amount == 0 || diff <= max / amount {
+        forfeited += amount * diff / SCALE;
+    }
+    if forfeited > p.accrued {
+        forfeited = p.accrued;
+    }
+    p.accrued -= forfeited;
     p.total_staked -= s.amount;
     s.unstaking += s.amount;
     s.amount = 0;

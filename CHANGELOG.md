@@ -4,6 +4,11 @@
 
 ### Security
 
+* `staking` template: what `emergency_unstake` forfeits stayed in the
+  reward vault for good, owed to no one, once funding ran out. It goes
+  back to the pool now, to accrue to the stakers who stay (its unsettled
+  part only when counting it can't overflow, so the principal still
+  can't be blocked). From an independent re-check.
 * Standard library: `nth_account`, `instruction_data` and `adopt` misread
   every account after one that `#[init]` created in the same
   instruction. The compiler's loading records each account's starting

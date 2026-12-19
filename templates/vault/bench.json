@@ -2,9 +2,9 @@
   "instructions": {
     "deposit": {
       "calls": 11,
-      "max": 1803,
-      "median": 1803,
-      "min": 1803
+      "max": 1801,
+      "median": 1801,
+      "min": 1801
     },
     "open": {
       "calls": 10,
@@ -14,11 +14,11 @@
     },
     "withdraw": {
       "calls": 4,
-      "max": 7036,
-      "median": 2536,
-      "min": 2536
+      "max": 7034,
+      "median": 2534,
+      "min": 2534
     }
   },
   "program": "{{name}}",
-  "size": 35880
+  "size": 35912
 }
