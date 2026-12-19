@@ -48,6 +48,8 @@ Rattler is the framework for writing Solana programs in Rattle: the
 | `amm` | a constant-product pool: vaults, signed transfers, rounding in the pool's favour |
 | `escrow` | a token swap between two people, through a vault the program owns; attack tests |
 | `vault` | SOL that unlocks at a time, from the clock sysvar; attack tests |
+| `staking` | staking a mint for rewards per second: a reward-per-token accumulator, u128 maths, a cooldown; attack tests |
+| `multisig` | m-of-n owners approve a stored call to another program, which the multisig's vault signs; accounts after the declared ones; attack tests |
 
 ## The commands
 

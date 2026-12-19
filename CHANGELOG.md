@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+* `rattle bench`: each instruction's compute units (calls, min, median,
+  max) and the program's size, from the project's tests; `--json`,
+  `--save <file>`, and `--baseline <file> --max-regression <percent>`,
+  which fails when an instruction or the program grew past the limit.
+  New projects get a CI workflow that runs it against their `bench.json`.
+* `rattle test --ts`: Node tests against litesvm's JS bindings, using the
+  generated TypeScript client; each template has an example.
+* A test harness in new projects' tests (`harness::send`, deterministic
+  keys), so compute units and program addresses repeat run to run.
+* Templates `staking` (rewards per second by stake, claim, unstake after
+  a cooldown) and `multisig` (m-of-n owners approve a stored call that
+  the multisig's vault signs), each with attack tests.
+* Standard library: `accounts::nth_account(i)` and `account_count()`,
+  to read the accounts after the declared ones; `instruction_data()`.
+* docs/coming-from-anchor.md: Anchor's attributes, one by one, and what
+  Rattle has for each.
+
 ## 0.1.2 (2026-12-19)
 
 On Rattle-Svm 0.2.0 (da7cd5e).

@@ -42,7 +42,7 @@ compiler, write those checks by hand, as the templates do.
 | `realloc = n, realloc::payer = p` | **coming in compiler 0.3.0** as `#[realloc]` | Today: not supported. |
 | `has_one = authority` | **coming in compiler 0.3.0** as `#[has_one]` | Today: `key_eq(a.state.authority.as_ptr(), a.authority.key.as_ptr())` in the handler, returning your error. |
 | `constraint = expr @ Err` | **coming in compiler 0.3.0** as `#[constraint]` | Today: an `if` at the top of the handler. |
-| `remaining_accounts` | not yet | More accounts may follow the declared ones, but a handler can't read them yet. |
+| `remaining_accounts` | `rattle::accounts::nth_account(i)`, `account_count()` | More accounts may follow the declared ones; the standard library's `nth_account` reads any of them by index (a repeated one resolves to its first appearance). They have no generated checks: check owner, key and flags yourself, as the `multisig` template does. |
 
 The checks run in the order the fields are declared, and no account may
 be passed twice among the declared ones, where Anchor allows it in some
@@ -94,8 +94,6 @@ the checks guarantee.
 
 Besides the rows marked above:
 
-* `remaining_accounts`, and so instructions over a variable list of
-  accounts.
 * Strings, vectors and options in arguments or account data: data is
   fixed-size.
 * Anchor's IDL format and clients: use `rattle client`.

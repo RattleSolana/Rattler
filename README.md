@@ -22,7 +22,7 @@ library, TypeScript clients, and templates.
 ```console
 cargo install --locked --git https://github.com/RattleSolana/Rattler rattle-cli
 
-rattle new my-amm --template amm      # or counter, token, escrow, vault
+rattle new my-amm --template amm      # or counter, token, escrow, vault, staking, multisig
 cd my-amm
 rattle test                           # build, then tests in Solana's VM
 rattle deploy --cluster devnet --keypair payer.json
@@ -39,7 +39,7 @@ rattle client                         # target/client/my-amm.ts
 | [`crates/rattle-cli`](crates/rattle-cli) | the `rattle` command |
 | [`crates/rattle-build`](crates/rattle-build) | building with the standard library, and the IDL; the only crate that uses the compiler |
 | [`std/`](std) | the standard library: accounts, program addresses, calls to the system program, SPL Token and associated token accounts, token layouts, rounding maths, logging; with its tests in Solana's VM |
-| [`templates/`](templates) | `counter`, `token`, `amm`, `escrow`, `vault`: what `rattle new` makes, each tested, the last two with attack tests |
+| [`templates/`](templates) | `counter`, `token`, `amm`, `escrow`, `vault`, `staking`, `multisig`: what `rattle new` makes, each with attack tests in Rust, a TypeScript example and a compute-unit baseline |
 | [`clients/`](clients) | tests of the generated TypeScript clients |
 | [`docs/`](docs) | the guide |
 
@@ -47,7 +47,7 @@ rattle client                         # target/client/my-amm.ts
 
 | | |
 |---|---|
-| `rattle new <name> [--template counter\|token\|amm\|escrow\|vault]` | a project: Rattle.toml, src/lib.rt, tests, README; every template declares its accounts and instructions, so the compiler writes the IDL |
+| `rattle new <name> [--template counter\|token\|amm\|escrow\|vault\|staking\|multisig]` | a project: Rattle.toml, src/lib.rt, tests, README; every template declares its accounts and instructions, so the compiler writes the IDL |
 | `rattle build` | compiles to `target/deploy/<name>.so`; makes the program's keypair on first build; checks and copies the IDL |
 | `rattle test` | builds, then runs the project's tests (litesvm) against the build |
 | `rattle deploy --cluster devnet --keypair payer.json` | deploys with the upgradeable loader, or upgrades if the program exists; mainnet only with `--i-know-this-is-mainnet` |
@@ -77,7 +77,7 @@ there, run `cargo update -p rattle-svm`, and run every check below.
 ```console
 cargo test --release --locked                    # the tool and the IDL
 (cd std/tests && cargo test --release --locked)  # the standard library in the VM
-for t in counter token amm escrow vault; do       # each template, as a user gets it
+for t in counter token amm escrow vault staking multisig; do   # each template, as a user gets it
   rattle new my-$t --template $t && (cd my-$t && rattle test)
 done
 (cd clients && npm ci && npm test)               # the generated clients
