@@ -85,6 +85,8 @@ fn run(t: &mut T, signer: &Keypair, owner: &Keypair, ix: Ix) -> common::Outcome 
 
 fn case(seed: u64, steps: usize) {
     let mut rng = Rng(seed);
+    // The case's keys depend only on its seed: it replays alone.
+    harness::restart_keys(seed);
     let mut t = T::new();
     let actors: Vec<Keypair> = (0..3).map(|_| t.funded()).collect();
     let mut m = Model::default();

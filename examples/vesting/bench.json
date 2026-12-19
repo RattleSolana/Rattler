@@ -1,33 +1,33 @@
 {
   "instructions": {
     "add_tranche": {
-      "calls": 313,
+      "calls": 300,
       "max": 3013,
       "median": 3013,
       "min": 3010
     },
     "claim": {
       "calls": 105,
-      "max": 10573,
-      "median": 4578,
+      "max": 10517,
+      "median": 5867,
       "min": 4367
     },
     "close": {
-      "calls": 107,
-      "max": 20476,
-      "median": 7759,
+      "calls": 110,
+      "max": 20420,
+      "median": 7812,
       "min": 4759
     },
     "create": {
-      "calls": 189,
-      "max": 36087,
+      "calls": 190,
+      "max": 33787,
       "median": 22587,
       "min": 21087
     },
     "revoke": {
       "calls": 69,
-      "max": 10489,
-      "median": 5923,
+      "max": 10423,
+      "median": 5867,
       "min": 4367
     }
   },

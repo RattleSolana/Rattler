@@ -1,0 +1,420 @@
+#![dialect(Rust)]
+//! auction: an English auction of one lot of an SPL token for SOL, the
+//! program spec.md describes. Each rule cites the spec's id for it.
+//!
+//!   0  create(id, lot, reserve, increment, end_slot, window)
+//!        [seller sw, mint, auction w @("auction", seller, mint, id), vault w, from w,
+//!         token program, associated token program, system program]
+//!   1  open_bid()      [bidder sw, auction, bid w @("bid", auction, bidder), system program]
+//!   2  bid(total)      [bidder sw, auction w, bid w, system program]
+//!   3  withdraw()      [bidder sw, auction (maybe closed), bid w]
+//!   4  settle()        [seller w, auction w, mint, vault w, winner w, winner_tokens w, bid w, token program]
+//!   5  return_lot()    [seller w, auction w, mint, vault w, seller_tokens w, token program]
+
+use sol::*;
+
+#[path = "rattlec/cpi.rt"]
+mod cpi;
+#[path = "rattlec/system.rt"]
+mod system;
+#[path = "rattlec/token.rt"]
+mod token;
+
+/// The longest an auction may run, and the longest anti-sniping window,
+/// in slots (spec: R-3).
+const MAX_DURATION: u64 = 6_480_000;
+const MAX_WINDOW: u64 = 9_000;
+
+/// Offset of an SPL Token mint's decimals in its data.
+const MINT_DECIMALS: u64 = 44;
+
+/// An Auction account's first 8 bytes: SHA-256("account:Auction")[..8],
+/// as a little-endian u64 (the IDL's `discriminator`). `withdraw` reads an
+/// auction that may be gone, so it checks this by hand.
+const AUCTION_DISCRIMINATOR: u64 = 0x5183_e97e_f2f7_5eda;
+
+#[repr(C)]
+struct Auction {
+    seller: Pubkey,
+    mint: Pubkey,
+    /// The auction's associated token account of the mint: the lot.
+    vault: Pubkey,
+    /// All zeroes until the first bid (spec: INV-2).
+    highest_bidder: Pubkey,
+    /// Little-endian, as the seed is.
+    id: [u8; 8],
+    lot: u64,
+    reserve: u64,
+    increment: u64,
+    end_slot: u64,
+    window: u64,
+    /// The current best bid, 0 before the first: never a total.
+    highest_bid: u64,
+    /// The slot it was created in. A bid account opened before it belongs
+    /// to an earlier auction at this address (spec: R-11).
+    created_slot: u64,
+    decimals: u8,
+}
+
+#[repr(C)]
+struct Bid {
+    auction: Pubkey,
+    bidder: Pubkey,
+    /// The bid; the account holds this in lamports above its rent
+    /// (spec: INV-1).
+    amount: u64,
+    /// The slot it was opened in (spec: R-11).
+    opened_slot: u64,
+}
+
+#[error]
+enum AuctionError {
+    /// The account isn't the auction's seller (spec: R-8, R-9).
+    WrongSeller,
+    /// The mint isn't the auction's.
+    WrongMint,
+    /// The account isn't the auction's vault.
+    WrongVault,
+    /// The account isn't the auction's highest bidder (spec: R-8).
+    WrongWinner,
+    /// The lot, reserve and increment must be more than zero (spec: R-3).
+    ZeroAmount,
+    /// The end must be after now and within MAX_DURATION; the window at
+    /// most MAX_WINDOW (spec: R-3).
+    BadTerms,
+    /// The auction has ended (spec: R-4, R-5).
+    AuctionEnded,
+    /// A bid below the reserve (spec: R-5).
+    BelowReserve,
+    /// A bid that doesn't beat the highest by the increment (spec: R-5).
+    TooLow,
+    /// The highest bidder of a live auction can't withdraw (spec: R-7).
+    StillWinning,
+    /// The auction hasn't ended (spec: R-8, R-9).
+    NotEnded,
+    /// No one bid: return the lot instead (spec: R-8).
+    NoBids,
+    /// Someone bid: settle instead (spec: R-9).
+    HasBids,
+    /// The auction isn't at its own address (spec: R-10).
+    NotAtItsAddress,
+    /// The seller can't bid in their own auction (spec: R-4).
+    SellerCannotBid,
+    /// The bid account is from an earlier auction at this address:
+    /// withdraw it first (spec: R-11).
+    StaleBid,
+}
+
+#[accounts]
+struct Create {
+    #[signer]
+    #[writable]
+    seller: Account,
+    #[mint]
+    mint: Account,
+    // The seller in the seeds, and signing: no one else can create it
+    // first (spec: R-1, ATK-3).
+    #[seeds("auction", seller, mint, args.id)]
+    #[writable]
+    #[init(payer = seller)]
+    auction: Account<Auction>,
+    /// The auction's associated token account; the associated token
+    /// program checks the address.
+    #[writable]
+    vault: Account,
+    /// The seller's tokens; SPL Token checks they're the seller's.
+    #[writable]
+    from: Account,
+    token_program: Account,
+    #[address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")]
+    associated_token_program: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Opens auction `id` of `lot` tokens of `mint` (spec: R-1, R-2, R-3).
+#[instruction(0)]
+fn create(a: &mut Create, id: u64, lot: u64, reserve: u64, increment: u64, end_slot: u64, window: u64) -> u64 {
+    // SPL Token only, and a mint of its (spec: R-2).
+    let e = token::require_classic(a.token_program as u64);
+    if e != 0 {
+        return e;
+    }
+    if !cpi::key_eq(a.mint as u64 + cpi::ACC_OWNER, a.token_program as u64 + cpi::ACC_KEY) {
+        return token::WRONG_PROGRAM;
+    }
+    // R-3: the terms.
+    if lot == 0 || reserve == 0 || increment == 0 {
+        return AuctionError::ZeroAmount;
+    }
+    let now = slot();
+    if end_slot <= now || end_slot - now > MAX_DURATION || window > MAX_WINDOW {
+        return AuctionError::BadTerms;
+    }
+    let e = token::create_ata_idempotent(
+        a.seller as u64,
+        a.vault as u64,
+        a.auction_info as u64,
+        a.mint as u64,
+        a.system_program as u64,
+        a.token_program as u64,
+        a.associated_token_program as u64,
+        0,
+    );
+    if e != 0 {
+        return e;
+    }
+    let decimals = load_u8(a.mint as u64 + cpi::ACC_DATA + MINT_DECIMALS);
+    let e = token::transfer_checked(a.from as u64, a.mint as u64, a.vault as u64, a.seller as u64, a.token_program as u64, lot, decimals, 0);
+    if e != 0 {
+        return e;
+    }
+    memcpy(a.auction.seller.as_ptr(), a.seller.key.as_ptr(), 32);
+    memcpy(a.auction.mint.as_ptr(), a.mint.key.as_ptr(), 32);
+    memcpy(a.auction.vault.as_ptr(), a.vault.key.as_ptr(), 32);
+    store_u64(a.auction.id.as_ptr() as u64, id);
+    a.auction.lot = lot;
+    a.auction.reserve = reserve;
+    a.auction.increment = increment;
+    a.auction.end_slot = end_slot;
+    a.auction.window = window;
+    a.auction.created_slot = now;
+    a.auction.decimals = decimals;
+    0
+}
+
+#[accounts]
+struct OpenBid {
+    #[signer]
+    #[writable]
+    bidder: Account,
+    auction: Account<Auction>,
+    #[seeds("bid", auction, bidder)]
+    #[writable]
+    #[init(payer = bidder)]
+    bid: Account<Bid>,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Opens the bidder's bid account in an auction, at 0 (spec: R-4).
+#[instruction(1)]
+fn open_bid(a: &mut OpenBid) -> u64 {
+    if slot() >= a.auction.end_slot {
+        return AuctionError::AuctionEnded;
+    }
+    if cpi::key_eq(a.bidder.key.as_ptr() as u64, a.auction.seller.as_ptr() as u64) {
+        return AuctionError::SellerCannotBid;
+    }
+    memcpy(a.bid.auction.as_ptr(), a.auction_info.key.as_ptr(), 32);
+    memcpy(a.bid.bidder.as_ptr(), a.bidder.key.as_ptr(), 32);
+    a.bid.opened_slot = slot();
+    0
+}
+
+#[accounts]
+struct PlaceBid {
+    #[signer]
+    #[writable]
+    bidder: Account,
+    #[writable]
+    auction: Account<Auction>,
+    // The bidder's own, in this auction: its address says so.
+    #[seeds("bid", auction, bidder)]
+    #[writable]
+    bid: Account<Bid>,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Raises the bidder's bid to `total` (spec: R-5, R-6).
+#[instruction(2)]
+fn bid(a: &mut PlaceBid, total: u64) -> u64 {
+    let now = slot();
+    let auction = a.auction;
+    if now >= auction.end_slot {
+        return AuctionError::AuctionEnded;
+    }
+    // R-11: a bid account left from an earlier auction at this address
+    // (settled, then created again) holds an amount that isn't a bid in
+    // this one.
+    if a.bid.opened_slot < auction.created_slot {
+        return AuctionError::StaleBid;
+    }
+    if total < auction.reserve {
+        return AuctionError::BelowReserve;
+    }
+    // Compared by difference: no sum to overflow (spec: INV-6).
+    if auction.highest_bid > 0 && (total <= auction.highest_bid || total - auction.highest_bid < auction.increment) {
+        return AuctionError::TooLow;
+    }
+    // More than the bid holds: it beats the highest, which is at least
+    // this bid.
+    let more = total - a.bid.amount;
+    let e = system::transfer(a.bidder as u64, a.bid_info as u64, a.system_program as u64, more, 0);
+    if e != 0 {
+        return e;
+    }
+    a.bid.amount = total;
+    auction.highest_bid = total;
+    memcpy(auction.highest_bidder.as_ptr(), a.bidder.key.as_ptr(), 32);
+    // R-6: anti-sniping. now < end_slot, so no underflow.
+    if auction.end_slot - now < auction.window {
+        auction.end_slot = now + auction.window;
+    }
+    0
+}
+
+#[accounts]
+struct Withdraw {
+    #[signer]
+    #[writable]
+    bidder: Account,
+    /// The auction: live, or closed by settling (spec: R-7).
+    auction: Account,
+    #[seeds("bid", auction, bidder)]
+    #[writable]
+    #[close(to = bidder)]
+    bid: Account<Bid>,
+}
+
+/// Closes the bidder's bid account, all its lamports to them, unless
+/// they're the highest bidder of the live auction (spec: R-7).
+#[instruction(3)]
+fn withdraw(a: &mut Withdraw) -> u64 {
+    let auction = a.auction as u64;
+    let live = cpi::key_eq(auction + cpi::ACC_OWNER, a.program_id)
+        && load_u64(auction + cpi::ACC_DATA_LEN) == 8 + Auction::SIZE
+        && load_u64(auction + cpi::ACC_DATA) == AUCTION_DISCRIMINATOR;
+    if live {
+        let x = Auction::at(auction + cpi::ACC_DATA + 8);
+        if cpi::key_eq(x.highest_bidder.as_ptr() as u64, a.bidder.key.as_ptr() as u64) {
+            return AuctionError::StillWinning;
+        }
+    }
+    0
+}
+
+#[accounts]
+struct Settle {
+    #[writable]
+    seller: Account,
+    #[writable]
+    #[has_one(seller, AuctionError::WrongSeller)]
+    #[has_one(mint, AuctionError::WrongMint)]
+    #[has_one(vault, AuctionError::WrongVault)]
+    #[close(to = seller)]
+    auction: Account<Auction>,
+    mint: Account,
+    #[writable]
+    vault: Account,
+    #[writable]
+    winner: Account,
+    #[writable]
+    #[token(mint = mint, authority = winner)]
+    winner_tokens: Account,
+    #[seeds("bid", auction, winner)]
+    #[writable]
+    #[close(to = winner)]
+    bid: Account<Bid>,
+    token_program: Account,
+}
+
+/// After the end: the lot to the highest bidder, their bid to the seller,
+/// and the auction, its vault and the winning bid account closed
+/// (spec: R-8).
+#[instruction(4)]
+fn settle(a: &mut Settle) -> u64 {
+    let e = token::require_classic(a.token_program as u64);
+    if e != 0 {
+        return e;
+    }
+    if slot() < a.auction.end_slot {
+        return AuctionError::NotEnded;
+    }
+    if a.auction.highest_bid == 0 {
+        return AuctionError::NoBids;
+    }
+    if !cpi::key_eq(a.winner.key.as_ptr() as u64, a.auction.highest_bidder.as_ptr() as u64) {
+        return AuctionError::WrongWinner;
+    }
+    let e = release(a.auction, a.auction_info as u64, a.program_id, a.vault as u64, a.mint as u64, a.winner_tokens as u64, a.seller as u64, a.token_program as u64);
+    if e != 0 {
+        return e;
+    }
+    // The winning bid to the seller, straight from the bid account, which
+    // this program owns (INV-1: it holds the amount above its rent). The
+    // rest goes to the winner as the account closes. After the calls to
+    // SPL Token, not before: the runtime checks at each call that the
+    // lamports of the accounts so far add up as they did, and a move
+    // between accounts the call isn't given looks like lamports made or
+    // lost (UnbalancedInstruction).
+    let amount = a.bid.amount;
+    let from = a.bid_info as u64;
+    let to = a.seller as u64;
+    store_u64(from + cpi::ACC_LAMPORTS, load_u64(from + cpi::ACC_LAMPORTS) - amount);
+    store_u64(to + cpi::ACC_LAMPORTS, load_u64(to + cpi::ACC_LAMPORTS) + amount);
+    0
+}
+
+#[accounts]
+struct ReturnLot {
+    #[writable]
+    seller: Account,
+    #[writable]
+    #[has_one(seller, AuctionError::WrongSeller)]
+    #[has_one(mint, AuctionError::WrongMint)]
+    #[has_one(vault, AuctionError::WrongVault)]
+    #[close(to = seller)]
+    auction: Account<Auction>,
+    mint: Account,
+    #[writable]
+    vault: Account,
+    #[writable]
+    #[token(mint = mint, authority = seller)]
+    seller_tokens: Account,
+    token_program: Account,
+}
+
+/// After the end with no bids: the lot back to the seller, and the
+/// auction and its vault closed (spec: R-9).
+#[instruction(5)]
+fn return_lot(a: &mut ReturnLot) -> u64 {
+    let e = token::require_classic(a.token_program as u64);
+    if e != 0 {
+        return e;
+    }
+    if slot() < a.auction.end_slot {
+        return AuctionError::NotEnded;
+    }
+    if a.auction.highest_bid != 0 {
+        return AuctionError::HasBids;
+    }
+    release(a.auction, a.auction_info as u64, a.program_id, a.vault as u64, a.mint as u64, a.seller_tokens as u64, a.seller as u64, a.token_program as u64)
+}
+
+/// Moves the lot from the vault to `to` and closes the vault, its rent to
+/// the seller, the auction signing as ("auction", seller, mint, id)
+/// (spec: R-10). The auction itself closes as the instruction returns.
+fn release(x: &Auction, auction: u64, program_id: u64, vault: u64, mint: u64, to: u64, seller: u64, token_program: u64) -> u64 {
+    cpi::cpi_seed(0, "auction".as_ptr(), 7);
+    cpi::cpi_seed(1, x.seller.as_ptr(), 32);
+    cpi::cpi_seed(2, x.mint.as_ptr(), 32);
+    cpi::cpi_seed(3, x.id.as_ptr(), 8);
+    let n = cpi::signer_for(4, program_id, auction + cpi::ACC_KEY);
+    if n == 0 {
+        return AuctionError::NotAtItsAddress;
+    }
+    // Everything in the vault, not just the lot: anyone can send tokens to
+    // it, and SPL Token won't close an account that isn't empty, so moving
+    // only `lot` would let one stray token block settling for good (and
+    // with it the winner's SOL: R-7). The vault is the SPL Token account
+    // made at create (`has_one(vault)`): its amount is at byte 64 (spec:
+    // R-8, R-9, ATK-16).
+    let held = load_u64(vault + cpi::ACC_DATA + 64);
+    let e = token::transfer_checked(vault, mint, to, auction, token_program, held, x.decimals, n);
+    if e != 0 {
+        return e;
+    }
+    token::close_account(vault, seller, auction, token_program, n)
+}

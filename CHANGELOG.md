@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+* `examples/auction`: the second pilot of building from requirements, an
+  English auction of SPL tokens for SOL, with its process notes. Checked
+  in CI like `examples/vesting`.
+* `harness::restart_keys(seed)`: a differential test's case gets keys
+  that depend only on its seed, so a failing seed replays alone
+  (`DIFF_SEED`). The blank template's differential test and the vesting
+  example call it.
+
 ## 0.3.1 (2026-12-19)
 
 On rattlec 0.4.0 (f8f0eee). Projects made by `rattle new --template blank`

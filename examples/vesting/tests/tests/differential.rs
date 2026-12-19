@@ -131,6 +131,8 @@ type Seen = BTreeMap<String, u32>;
 
 fn case(seed: u64, steps: usize, seen: &mut Seen) {
     let mut rng = Rng(seed);
+    // The case's keys depend only on its seed: it replays alone.
+    harness::restart_keys(seed);
     let mut t = T::new();
     let actors: Vec<Keypair> = HOLDINGS.iter().map(|n| t.funded(*n)).collect();
     let keys: Vec<_> = actors.iter().map(|a| a.pubkey().to_bytes()).collect();

@@ -9,7 +9,8 @@
 //! * `warp` moves the clock to a slot and checks it got there, and `slot`
 //!   reads it. The VM doesn't start at slot 0: set the slot before a test
 //!   that depends on one, never assume where it starts;
-//! * `keypair` and `address` make keys that are the same on every run.
+//! * `keypair` and `address` make keys that are the same on every run;
+//!   `restart_keys(seed)` starts them again for a case of its own.
 //!   A program address's bump, so the compute units its check takes,
 //!   depends on the keys in its seeds: with keys from here, `rattle bench`
 //!   measures the same thing every time.
@@ -99,6 +100,16 @@ pub fn send(svm: &mut LiteSVM, tx: Transaction) -> TransactionResult {
 
 thread_local! {
     static MADE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Starts this test's keys again from a point that depends only on
+/// `seed`. A test that runs many cases (the differential test) calls it
+/// at the start of each, so that a case's keys, and so everything the
+/// case does, are the same whether it runs alone (`DIFF_SEED=<seed>`) or
+/// after other cases; without it, a failure found among many cases may
+/// not happen when its seed is replayed.
+pub fn restart_keys(seed: u64) {
+    MADE.with(|m| m.set(seed.wrapping_mul(1 << 20)));
 }
 
 /// 32 bytes that depend only on the test (its thread's name) and how many

@@ -1,0 +1,22 @@
+[package]
+name = "auction-tests"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+litesvm = "0.18.4"
+solana-account = "4"
+solana-address = "2"
+solana-instruction = "3"
+solana-keypair = "3"
+solana-message = "4"
+solana-signer = "3"
+solana-transaction = "4"
+# The reference model (model/), which the differential test compares
+# the program with.
+model = { path = "../model" }
+
+[lib]
+name = "harness"
+path = "src/lib.rs"
