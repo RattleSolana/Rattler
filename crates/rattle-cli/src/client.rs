@@ -61,6 +61,11 @@ fn decoder(w: &mut String, a: &AccountType) {
     let _ = writeln!(w, "}}\n");
     let _ = writeln!(w, "/** The size of {} `{}` in bytes{}. */", article(&a.name), a.name, if a.packed { ", packed" } else { "" });
     let _ = writeln!(w, "export const {}_SIZE = {size};\n", a.name.to_uppercase());
+    if !a.discriminator.is_empty() {
+        let d = a.discriminator.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
+        let _ = writeln!(w, "/** The 8 bytes {} `{}` account's data starts with, telling its type. */", article(&a.name), a.name);
+        let _ = writeln!(w, "export const {}_DISCRIMINATOR = Uint8Array.of({d});\n", a.name.to_uppercase());
+    }
     let _ = writeln!(w, "/** Reads {} `{}` from an account's data. */", article(&a.name), a.name);
     let _ = writeln!(w, "export function decode{p}(data: Uint8Array): {p} {{");
     let _ = writeln!(w, "  if (data.length < {size}) throw new RangeError(`{} {} needs {size} bytes, got ${{data.length}}`);", article(&a.name), a.name);
@@ -130,11 +135,11 @@ function concat(parts: Uint8Array[]): Buffer {
 "#,
     );
     let finders = finders(idl);
-    for ((_, name, seeds), f) in finders.iter().filter(|(k, _)| k.0.is_empty()) {
-        finder(w, f, name, seeds);
+    for (key, f) in finders.iter().filter(|(k, _)| k.0.is_empty()) {
+        finder(w, f, key, idl);
     }
-    for ((_, name, seeds), f) in finders.iter().filter(|(k, _)| !k.0.is_empty()) {
-        finder(w, f, name, seeds);
+    for (key, f) in finders.iter().filter(|(k, _)| !k.0.is_empty()) {
+        finder(w, f, key, idl);
     }
     for ix in &idl.instructions {
         let p = pascal(&ix.name);
@@ -177,7 +182,8 @@ function concat(parts: Uint8Array[]): Buffer {
                 (Some(addr), _) => format!("{given} ?? new PublicKey({})", js_string(addr)),
                 (None, Some(seeds)) if derived.contains(&a.name) => {
                     let f = &finders[&finder_key(&ix.name, &a.name, seeds, &finders)];
-                    let args: Vec<String> = seed_accounts(seeds).iter().map(|s| format!("{}: k{}", camel(s), pascal(s))).collect();
+                    let mut args: Vec<String> = seed_accounts(seeds).iter().map(|s| format!("{}: k{}", camel(s), pascal(s))).collect();
+                    args.extend(seed_args(seeds).iter().map(|s| format!("{}: args.{}", camel(s), camel(s))));
                     if args.is_empty() {
                         format!("{given} ?? {f}(programId)[0]")
                     } else {
@@ -356,25 +362,50 @@ fn seed_accounts(seeds: &[Seed]) -> Vec<&str> {
         .iter()
         .filter_map(|s| match s {
             Seed::Account(a) => Some(a.as_str()),
-            Seed::Const(_) => None,
+            _ => None,
         })
         .collect()
 }
 
-fn finder(w: &mut String, f: &str, name: &str, seeds: &[Seed]) {
-    let accounts = seed_accounts(seeds);
+fn seed_args(seeds: &[Seed]) -> Vec<&str> {
+    seeds
+        .iter()
+        .filter_map(|s| match s {
+            Seed::Arg(a) => Some(a.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The type of instruction argument `name`, from the instruction (of the
+/// finder's key, or the first that has the seeds) that declares it.
+fn arg_type<'a>(key: &FinderKey, idl: &'a Idl, name: &str) -> &'a Ty {
+    idl.instructions
+        .iter()
+        .filter(|ix| key.0.is_empty() || ix.name == key.0)
+        .filter(|ix| ix.accounts.iter().any(|a| a.name == key.1 && a.seeds.as_deref() == Some(&key.2[..])))
+        .flat_map(|ix| ix.args.iter())
+        .find(|f| f.name == name)
+        .map(|f| &f.ty)
+        .expect("the IDL checks an argument seed names an argument")
+}
+
+fn finder(w: &mut String, f: &str, key: &FinderKey, idl: &Idl) {
+    let (name, seeds) = (&key.1, &key.2);
     let shown: Vec<String> = seeds
         .iter()
         .map(|s| match s {
             Seed::Const(c) => js_string(c),
             Seed::Account(a) => a.clone(),
+            Seed::Arg(a) => format!("args.{a}"),
         })
         .collect();
     let _ = writeln!(w, "/** `{name}`'s address, the program's for the seeds ({}), and its bump. */", shown.join(", "));
-    if accounts.is_empty() {
+    let mut fields: Vec<String> = seed_accounts(seeds).iter().map(|a| format!("{}: PublicKey", camel(a))).collect();
+    fields.extend(seed_args(seeds).iter().map(|a| format!("{}: {}", camel(a), ts_type(arg_type(key, idl, a)))));
+    if fields.is_empty() {
         let _ = writeln!(w, "export function {f}(programId: PublicKey): [PublicKey, number] {{");
     } else {
-        let fields: Vec<String> = accounts.iter().map(|a| format!("{}: PublicKey", camel(a))).collect();
         let _ = writeln!(w, "export function {f}(programId: PublicKey, seeds: {{ {} }}): [PublicKey, number] {{", fields.join("; "));
     }
     let parts: Vec<String> = seeds
@@ -382,6 +413,7 @@ fn finder(w: &mut String, f: &str, name: &str, seeds: &[Seed]) {
         .map(|s| match s {
             Seed::Const(c) => format!("new TextEncoder().encode({})", js_string(c)),
             Seed::Account(a) => format!("seeds.{}.toBytes()", camel(a)),
+            Seed::Arg(a) => encode(arg_type(key, idl, a), &format!("seeds.{}", camel(a))),
         })
         .collect();
     let _ = writeln!(w, "  return PublicKey.findProgramAddressSync([{}], programId);", parts.join(", "));
@@ -428,8 +460,10 @@ mod seed_tests {
           { "name": "authority", "seeds": [{ "const": "authority" }, { "account": "pool" }] },
           { "name": "mint_a" }, { "name": "mint_b" },
           { "name": "config", "seeds": [{ "const": "config" }] } ] },
-        { "name": "other", "discriminator": [1], "args": [], "accounts": [
-          { "name": "config", "seeds": [{ "const": "settings" }] } ] }
+        { "name": "other", "discriminator": [1], "args": [{ "name": "id", "type": "u64" }], "accounts": [
+          { "name": "config", "seeds": [{ "const": "settings" }] },
+          { "name": "maker" },
+          { "name": "escrow", "seeds": [{ "const": "escrow" }, { "account": "maker" }, { "arg": "id" }] } ] }
       ],
       "accounts": [], "errors": []
     }"#;
@@ -448,6 +482,10 @@ mod seed_tests {
         let authority = ts.find("const kAuthority = accounts.authority ?? findAuthorityAddress(programId, { pool: kPool })[0];").unwrap();
         assert!(pool < authority);
         assert!(ts.contains("pool?: PublicKey; // writable; derived from its seeds when left out"));
+        // An argument seed: its little-endian bytes, from the builder's args.
+        assert!(ts.contains("export function findEscrowAddress(programId: PublicKey, seeds: { maker: PublicKey; id: bigint }): [PublicKey, number]"), "{ts}");
+        assert!(ts.contains("uint(seeds.id, 8)"), "{ts}");
+        assert!(ts.contains("const kEscrow = accounts.escrow ?? findEscrowAddress(programId, { maker: kMaker, id: args.id })[0];"), "{ts}");
     }
 
     #[test]
@@ -455,5 +493,7 @@ mod seed_tests {
         let bad = IDL.replace(r#"{ "account": "mint_b" }"#, r#"{ "account": "nobody" }"#);
         let err = Idl::parse(&bad).unwrap_err();
         assert!(err.contains("nobody"), "{err}");
+        let bad = IDL.replace(r#"{ "arg": "id" }"#, r#"{ "arg": "nope" }"#);
+        assert!(Idl::parse(&bad).unwrap_err().contains("nope"));
     }
 }

@@ -63,16 +63,21 @@ try {
       init.keys.map((m) => [m.pubkey.toBase58(), m.isWritable, m.isSigner]),
       [[k(1).toBase58(), true, true], [k(2).toBase58(), true, true], ["11111111111111111111111111111111", false, false]],
     );
-    assert.deepEqual(counter.errorFor(2004), { name: "WrongOwner", msg: "" });
+    assert.equal(counter.errorFor(2004).name, "WrongOwner");
   });
 
   await test("counter: decodes the account", async () => {
-    assert.equal(counter.COUNTER_SIZE, 40);
-    const data = Buffer.concat([k(7).toBytes(), le(0x0102030405060708n, 8)]);
+    // The type's 8-byte discriminator, then the Counter's 40 bytes.
+    assert.equal(counter.COUNTER_SIZE, 48);
+    const data = Buffer.concat([counter.COUNTER_DISCRIMINATOR, k(7).toBytes(), le(0x0102030405060708n, 8)]);
     const c = counter.decodeCounter(data);
     assert.ok(c.authority.equals(k(7)));
     assert.equal(c.count, 0x0102030405060708n);
-    assert.throws(() => counter.decodeCounter(data.subarray(0, 39)), /needs 40 bytes/);
+    assert.throws(() => counter.decodeCounter(data.subarray(0, 47)), /needs 48 bytes/);
+    // Another type's data, of the same size: refused.
+    const other = Buffer.from(data);
+    other[0] ^= 1;
+    assert.throws(() => counter.decodeCounter(other), /wrong discriminator/);
   });
 
   await test("counter: names its own errors, from any shape web3.js gives", async () => {
@@ -86,7 +91,7 @@ try {
   });
 
   await test("counter: fetches and decodes an account", async () => {
-    const data = Buffer.concat([k(7).toBytes(), le(5, 8)]);
+    const data = Buffer.concat([counter.COUNTER_DISCRIMINATOR, k(7).toBytes(), le(5, 8)]);
     const connection = { getAccountInfo: async (a) => (a.equals(k(9)) ? { data, owner: pid } : null) };
     assert.equal((await counter.fetchCounter(connection, k(9), pid)).count, 5n);
     assert.equal(await counter.fetchCounter(connection, k(8)), null);
@@ -103,8 +108,8 @@ try {
     const ix = amm.swap(pid, accounts, { amountIn: 1000n, minOut: 1990n, aToB: true });
     assert.deepEqual([...ix.data], [3, ...le(1000, 8), ...le(1990, 8), 1]);
     assert.equal(ix.keys.length, 8);
-    assert.equal(amm.POOL_SIZE, 160);
-    const pool = amm.decodePool(Buffer.concat([k(1).toBytes(), k(2).toBytes(), k(3).toBytes(), k(4).toBytes(), k(5).toBytes()]));
+    assert.equal(amm.POOL_SIZE, 168);
+    const pool = amm.decodePool(Buffer.concat([amm.POOL_DISCRIMINATOR, k(1).toBytes(), k(2).toBytes(), k(3).toBytes(), k(4).toBytes(), k(5).toBytes()]));
     assert.ok(pool.vaultB instanceof PublicKey && pool.vaultB.equals(k(5)));
     assert.equal(amm.errorFor(6003).name, "Slippage");
     assert.equal(amm.errorFor(999), undefined);
@@ -122,9 +127,13 @@ try {
     assert.equal(ix.keys.length, 9);
     assert.ok(ix.keys[7].pubkey.equals(new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")));
     assert.deepEqual([...escrow.take(pid, { taker: k(1), escrow: k(2), maker: k(3), takerA: k(4), takerB: k(5), makerB: k(6), vault: k(7) }, {}).data], [1]);
-    assert.equal(escrow.ESCROW_SIZE, 152);
-    assert.equal(escrow.errorFor(6004).name, "NotMintB");
-    assert.equal(escrow.explainError({ InstructionError: [0, { Custom: 6002 }] }).name, "NotTheMaker");
+    assert.equal(escrow.ESCROW_SIZE, 160);
+    assert.equal(escrow.errorFor(6003).name, "NotMintB");
+    assert.equal(escrow.explainError({ InstructionError: [0, { Custom: 6001 }] }).name, "NotTheMaker");
+    // The escrow's address from ("escrow", maker, id as 8 bytes), derived when left out.
+    const [e] = PublicKey.findProgramAddressSync([Buffer.from("escrow"), k(1).toBuffer(), Buffer.from(le(7, 8))], pid);
+    assert.ok(escrow.make(pid, { maker: k(1), mintA: k(3), mintB: k(4), makerA: k(5), vault: k(6) }, { id: 7n, offer: 1n, want: 1n }).keys[1].pubkey.equals(e));
+    assert.ok(escrow.findEscrowAddress(pid, { maker: k(1), id: 7n })[0].equals(e));
   });
 
   await test("vault: withdraw names the clock, and the errors", async () => {
@@ -154,8 +163,14 @@ try {
   });
 
   await test("vault: decodes the owner as a PublicKey", async () => {
-    const data = Buffer.concat([k(7).toBytes(), Buffer.from(new Uint8Array(16))]);
+    const data = Buffer.concat([vault.VAULT_DISCRIMINATOR, k(7).toBytes(), Buffer.from(new Uint8Array(16))]);
     assert.ok(vault.decodeVault(data).owner.equals(k(7)));
+  });
+
+  await test("errors carry the messages the program's doc comments give", async () => {
+    assert.deepEqual(counter.errorFor(6000), { name: "NotTheAuthority", msg: "Only the counter's authority may add to it." });
+    assert.equal(counter.explainError({ InstructionError: [0, { Custom: 6000 }] }).msg, "Only the counter's authority may add to it.");
+    assert.ok(counter.errorFor(2007).msg.length > 0, "the generated checks' codes have messages too");
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });

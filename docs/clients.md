@@ -37,7 +37,8 @@ is refused. `explainError` finds the program's error code in whatever
 web3.js threw (a `SendTransactionError`, an `InstructionError` status, or a
 message) and adds the name the program gave it: from its `#[error]` enum, or
 one of the generated checks' codes (`MissingSignature`, `WrongOwner`, ...).
-`errorFor(code)` looks one up directly.
+`errorFor(code)` looks one up directly; each error's `msg` is the doc
+comment on its `#[error]` variant (or what a generated check means).
 
 For every declared program address there's `find<Account>Address(programId,
 seeds)`, returning the address and its bump, and an instruction leaves

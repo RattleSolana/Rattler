@@ -109,6 +109,9 @@ pub enum Seed {
     Const(String),
     /// The key of the instruction's account of this name.
     Account(String),
+    /// The instruction's argument of this name, as its bytes in the data
+    /// (little-endian).
+    Arg(String),
 }
 
 #[derive(Debug)]
@@ -201,10 +204,11 @@ impl Idl {
                             None | Some(Value::Null) => None,
                             Some(Value::Array(ss)) => Some(
                                 ss.iter()
-                                    .map(|s| match (s.get("const").and_then(Value::as_str), s.get("account").and_then(Value::as_str)) {
-                                        (Some(c), None) => Ok(Seed::Const(c.to_string())),
-                                        (None, Some(acc)) => Ok(Seed::Account(acc.to_string())),
-                                        _ => Err(format!("`{n}`: a seed is {{\"const\": \"text\"}} or {{\"account\": \"name\"}}, not {s}")),
+                                    .map(|s| match (s.get("const").and_then(Value::as_str), s.get("account").and_then(Value::as_str), s.get("arg").and_then(Value::as_str)) {
+                                        (Some(c), None, None) => Ok(Seed::Const(c.to_string())),
+                                        (None, Some(acc), None) => Ok(Seed::Account(acc.to_string())),
+                                        (None, None, Some(arg)) => Ok(Seed::Arg(arg.to_string())),
+                                        _ => Err(format!("`{n}`: a seed is {{\"const\": \"text\"}}, {{\"account\": \"name\"}} or {{\"arg\": \"name\"}}, not {s}")),
                                     })
                                     .collect::<Result<Vec<_>, String>>()?,
                             ),
@@ -213,16 +217,21 @@ impl Idl {
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
+            let args = fields(ix, "args", &n)?;
             for acc in &accounts {
                 for s in acc.seeds.iter().flatten() {
-                    if let Seed::Account(name) = s {
-                        if !accounts.iter().any(|o| &o.name == name) {
+                    match s {
+                        Seed::Account(name) if !accounts.iter().any(|o| &o.name == name) => {
                             return Err(format!("`{n}`: `{}`'s seeds name `{name}`, which isn't one of its accounts", acc.name));
                         }
+                        Seed::Arg(name) if !args.iter().any(|f| &f.name == name) => {
+                            return Err(format!("`{n}`: `{}`'s seeds name the argument `{name}`, which it doesn't have", acc.name));
+                        }
+                        _ => {}
                     }
                 }
             }
-            instructions.push(Instruction { discriminator: bytes(ix.get("discriminator"), &n)?, args: fields(ix, "args", &n)?, accounts, name: n });
+            instructions.push(Instruction { discriminator: bytes(ix.get("discriminator"), &n)?, args, accounts, name: n });
         }
         for (i, a) in instructions.iter().enumerate() {
             for b in &instructions[i + 1..] {
@@ -269,8 +278,10 @@ impl Idl {
 impl AccountType {
     /// Each field's offset in the account's data, after the discriminator.
     pub fn offsets(&self) -> Vec<usize> {
+        // The compiler states offsets within the type, which follows the
+        // discriminator in the account's data.
         if let Some((offsets, _)) = &self.stated {
-            return offsets.clone();
+            return offsets.iter().map(|o| o + self.discriminator.len()).collect();
         }
         let mut at = self.discriminator.len();
         self.fields
@@ -287,10 +298,11 @@ impl AccountType {
             .collect()
     }
 
-    /// The size in bytes; a "c" layout rounds up to its largest alignment.
+    /// The size in bytes, the discriminator included; a "c" layout rounds
+    /// up to its largest alignment.
     pub fn size(&self) -> usize {
         if let Some((_, size)) = &self.stated {
-            return *size;
+            return size + self.discriminator.len();
         }
         let end = self.offsets().last().map(|o| o + self.fields.last().unwrap().ty.size()).unwrap_or(self.discriminator.len());
         if self.packed {
@@ -354,6 +366,11 @@ mod tests {
         assert_eq!(idl.instructions[0].accounts[1].address, None);
         let pool = &idl.accounts[0];
         assert_eq!((pool.offsets(), pool.size()), (vec![0, 8, 16, 24], 32));
+        // With a type discriminator, as every Account<T> has: the type
+        // follows its 8 bytes.
+        let with = COMPILER.replace(r#""name": "Pool", "size": 32,"#, r#""name": "Pool", "discriminator": [1, 2, 3, 4, 5, 6, 7, 8], "size": 32,"#);
+        let pool = &Idl::parse(&with).unwrap().accounts[0];
+        assert_eq!((pool.offsets(), pool.size()), (vec![8, 16, 24, 32], 40));
         assert_eq!(pool.fields[2].ty, Ty::Ref("Pool".into()));
         assert_eq!((idl.errors[0].code, idl.errors[0].msg.as_str()), (6000, ""));
         let bad = COMPILER.replace(r#""offset": 24"#, r#""offset": 30"#);
