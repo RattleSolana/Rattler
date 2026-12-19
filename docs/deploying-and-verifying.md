@@ -46,6 +46,9 @@ publish its source and the `rattle` version you built it with.
 * `target/deploy/<name>-keypair.json`: the program's address. Losing it
   doesn't lose the program (the upgrade authority upgrades it), but
   `rattle deploy` would deploy a new one; back it up.
-* The payer is the upgrade authority. Move it to a safer key (or make the
-  program immutable) with the Solana CLI's `solana program
-  set-upgrade-authority`.
+* The payer is the upgrade authority. `rattle authority show <program-id>
+  --cluster devnet` shows who it is; `rattle authority transfer --to
+  <address>` hands it on (to a multisig's vault, say) and `rattle
+  authority make-immutable` gives it up for good. Both ask for the
+  program's address typed back. Before mainnet, read
+  [going-to-mainnet.md](going-to-mainnet.md).

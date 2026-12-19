@@ -4,6 +4,7 @@
 //! tool is the workflow around it: projects, the standard library, tests,
 //! deploys, byte-for-byte verification and client generation.
 
+mod authority;
 mod bench;
 mod client;
 mod compile;
@@ -41,6 +42,16 @@ COMMANDS:
     verify <program-id> --cluster <devnet|testnet|localnet|URL> [--so <file>]
                     Download the deployed program and compare it byte for
                     byte with the project built from source (or a .so file)
+    authority show [<program-id>] --cluster <...>
+                    Who can upgrade the program: a wallet, a program address
+                    (a multisig's vault) or nobody
+    authority transfer [<program-id>] --to <address> --cluster <...>
+              --keypair <authority.json> [--new-authority-keypair <file>]
+    authority make-immutable [<program-id>] --cluster <...> --keypair <...>
+                    Hand the upgrade authority on, or give it up for good;
+                    each asks for the program's address typed back (or
+                    --confirm <program-id>). Mainnet needs
+                    --i-know-this-is-mainnet
     client [--idl <file>] [--out <file>]
                     Generate a TypeScript client from the IDL
     idl [--out <file>]
@@ -99,6 +110,7 @@ fn run() -> ExitCode {
         Some("bench") => bench::run(&args[1..]),
         Some("deploy") => deploy::run(&args[1..]),
         Some("verify") => verify::run(&args[1..]),
+        Some("authority") => authority::run(&args[1..]),
         Some("client") => client::run(&args[1..]),
         Some("upgrade") => deploy::upgrade(&args[1..]),
         Some("idl") => tools::idl(&args[1..]),
@@ -119,7 +131,7 @@ fn run() -> ExitCode {
     }
 }
 
-const COMMANDS: [&str; 13] = ["new", "build", "test", "bench", "deploy", "upgrade", "verify", "client", "idl", "keys", "clean", "doctor", "help"];
+const COMMANDS: [&str; 14] = ["new", "build", "test", "bench", "deploy", "upgrade", "verify", "authority", "client", "idl", "keys", "clean", "doctor", "help"];
 
 /// The command closest to a mistyped one, if it's close enough to be a typo.
 fn closest(typed: &str) -> Option<&'static str> {

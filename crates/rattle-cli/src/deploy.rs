@@ -41,7 +41,7 @@ pub fn cluster_url(cluster: &str, mainnet_ok: bool) -> Result<String, String> {
         other => return Err(format!("unknown cluster `{other}`: use devnet, testnet, localnet or a URL")),
     };
     if url.contains("mainnet") && !mainnet_ok {
-        return Err("refusing mainnet: deploying there spends real SOL and makes the program public; pass --i-know-this-is-mainnet if you mean it".into());
+        return Err("refusing mainnet: there, it spends real SOL and changes a program real users and funds depend on; pass --i-know-this-is-mainnet if you mean it".into());
     }
     Ok(url.to_string())
 }

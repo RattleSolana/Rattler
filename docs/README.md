@@ -27,6 +27,7 @@ Rattler is the framework for writing Solana programs in Rattle: the
 |---|---|
 | [Testing](testing.md) | tests in Solana's VM with litesvm, and attack tests |
 | [Deploying and verifying](deploying-and-verifying.md) | devnet, upgrades, and proving a deployed program is your source |
+| [Going to mainnet](going-to-mainnet.md) | a checklist: audit, upgrade authority, verifiable build, RPC, monitoring, bug bounty |
 | [Clients and the IDL](clients.md) | the IDL the compiler writes, and the TypeScript client made from it |
 | [Security model](security-model.md) | what the generated checks guarantee, and what is left to you |
 
@@ -53,8 +54,9 @@ Rattler is the framework for writing Solana programs in Rattle: the
 
 ## The commands
 
-`rattle help` lists them: `new`, `build`, `test`, `deploy`, `upgrade`,
-`verify`, `client`, `idl`, `keys`, `clean`, `doctor`. A mistyped command
+`rattle help` lists them: `new`, `build`, `test`, `bench`, `deploy`,
+`upgrade`, `verify`, `authority`, `client`, `idl`, `keys`, `clean`,
+`doctor`. A mistyped command
 gets a suggestion.
 
 Rattler is young and unaudited: use it on devnet, and read the

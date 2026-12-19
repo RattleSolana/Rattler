@@ -20,6 +20,15 @@
   to read the accounts after the declared ones; `instruction_data()`.
 * docs/coming-from-anchor.md: Anchor's attributes, one by one, and what
   Rattle has for each.
+* `rattle authority show|transfer --to <address>|make-immutable`: who can
+  upgrade a deployed program, and handing that on or giving it up. The
+  changes check the key is the current authority, refuse addresses that
+  can never sign, ask for the program's address typed back (or
+  `--confirm`), need `--i-know-this-is-mainnet` on mainnet, and read the
+  program again afterwards. Tested on a local validator.
+* docs/going-to-mainnet.md: a checklist (external audit, upgrade authority
+  behind a multisig and timelock or none, verifiable build, RPC,
+  monitoring, bug bounty).
 
 ## 0.1.2 (2026-12-19)
 

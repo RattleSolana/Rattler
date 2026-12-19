@@ -52,6 +52,7 @@ rattle client                         # target/client/my-amm.ts
 | `rattle test` | builds, then runs the project's tests (litesvm) against the build |
 | `rattle deploy --cluster devnet --keypair payer.json` | deploys with the upgradeable loader, or upgrades if the program exists; mainnet only with `--i-know-this-is-mainnet` |
 | `rattle verify <program-id> --cluster devnet` | downloads the deployed program and compares it byte for byte with the build |
+| `rattle authority show\|transfer --to <address>\|make-immutable` | who can upgrade a deployed program; hand that on or give it up, with the program's address typed back to confirm ([going to mainnet](docs/going-to-mainnet.md)) |
 | `rattle client` | a TypeScript client for `@solana/web3.js` from the IDL |
 | `rattle upgrade --cluster devnet --keypair payer.json` | like deploy, but refuses a program that isn't deployed yet |
 | `rattle idl [--out file]` | builds, then prints (or writes) the IDL |
