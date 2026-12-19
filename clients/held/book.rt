@@ -1,0 +1,66 @@
+// A little order book whose account holds structs in place and `List`s:
+// the program writes them, the generated client's `decodeBook` reads them
+// back (held.test.ts). Rattle's own tests have the same `Book`.
+use sol::*;
+
+mod m {
+    #[repr(C)]
+    pub struct Inner { pub a: u64 }
+}
+
+#[repr(C)]
+struct Order { price: u64, size: u32, side: bool }
+
+#[repr(C, packed)]
+struct Leg { a: u64, b: bool }
+
+#[repr(C)]
+struct Book {
+    admin: Pubkey,
+    orders: List<Order, 4>,
+    makers: List<Pubkey, 4>,
+    best: [Order; 2],
+    legs: List<Leg, 2>,
+    xs: List<u64, 4>,
+    inner: m::Inner,
+    ins: List<m::Inner, 2>,
+}
+
+#[accounts]
+struct Use {
+    #[signer] user: Account,
+    #[writable] book: Account<Book>,
+}
+
+#[instruction(0)]
+fn place(a: &Use, price: u64, size: u32) -> u64 {
+    let o = a.book.orders.push_zeroed();
+    o.price = price;
+    o.size = size;
+    o.side = true;
+    if !a.book.makers.contains(a.user.key) {
+        a.book.makers.push(a.user.key);
+    }
+    if price > a.book.best[0].price {
+        a.book.best[1].price = a.book.best[0].price;
+        a.book.best[0].price = price;
+    }
+    a.book.xs.push(price);
+    0
+}
+
+#[instruction(1)]
+fn cancel(a: &Use, i: u64) -> u64 {
+    a.book.orders.swap_remove(i);
+    0
+}
+
+#[instruction(2)]
+fn leg(a: &Use, x: u64, b: bool) -> u64 {
+    let l = a.book.legs.push_zeroed();
+    l.a = x;
+    l.b = b;
+    a.book.inner.a = x;
+    a.book.ins.push_zeroed().a = x + 1;
+    0
+}

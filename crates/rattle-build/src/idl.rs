@@ -19,6 +19,12 @@
 //! `{ "ref": "Name" }` fields (8-byte references). Unknown fields are
 //! ignored, so either can grow.
 //!
+//! Account data can also hold structs in place, `{ "defined": "Name" }`
+//! naming one of `layouts` (each with its `size`, `align` and fields'
+//! offsets, as the compiler writes them), and `{ "list": [T, N] }`, a
+//! `List<T, N>`: a u32 length, then N slots of `T` from offset 4 (8 when
+//! `T` aligns to 8), the first length of them in use.
+//!
 //! Types: u8, u16, u32, u64, u128, i8, i16, i32, i64, i128 (two's
 //! complement), bool, pubkey, `{ "bytes": N }`, and `{ "array": [T, N] }`;
 //! for instruction arguments also `"bytes"` (`&[u8]`, `Vec<u8>`),
@@ -62,6 +68,11 @@ pub enum Ty {
     Vec(Box<Ty>),
     /// Arguments only: a struct of `types`, its fields in order, packed.
     Defined(String),
+    /// Account data only: `List<T, N>`, a u32 length, then N slots of `T`
+    /// (see `List::first`), the first length of them in use.
+    List(Box<Ty>, usize),
+    /// Account data only: a struct of `layouts`, held in place.
+    Held { name: String, size: usize, align: usize },
 }
 
 impl Ty {
@@ -74,6 +85,11 @@ impl Ty {
             let pair = a.as_array().filter(|p| p.len() == 2).ok_or("`array` needs [type, length]")?;
             let n = pair[1].as_u64().filter(|&n| n > 0 && n <= 10_240).ok_or("an `array` needs a length from 1 to 10240")?;
             return Ok(Ty::Array(Box::new(Ty::parse(&pair[0])?), n as usize));
+        }
+        if let Some(l) = v.get("list") {
+            let pair = l.as_array().filter(|p| p.len() == 2).ok_or("`list` needs [type, capacity]")?;
+            let n = pair[1].as_u64().filter(|&n| n > 0 && n <= 10_240).ok_or("a `list` needs a capacity from 1 to 10240")?;
+            return Ok(Ty::List(Box::new(Ty::parse(&pair[0])?), n as usize));
         }
         if let Some(r) = v.get("ref") {
             return Ok(Ty::Ref(r.as_str().ok_or("`ref` needs a struct's name")?.to_string()));
@@ -113,7 +129,7 @@ impl Ty {
     pub fn fixed(&self) -> bool {
         match self {
             Ty::VarBytes | Ty::Str | Ty::Option(_) | Ty::Vec(_) | Ty::Defined(_) => false,
-            Ty::Array(t, _) => t.fixed(),
+            Ty::Array(t, _) | Ty::List(t, _) => t.fixed(),
             _ => true,
         }
     }
@@ -130,7 +146,18 @@ impl Ty {
             Ty::Pubkey => 32,
             Ty::Bytes(n) => *n,
             Ty::Array(t, n) => t.size() * n,
+            Ty::List(t, n) => {
+                let a = self.align();
+                (Ty::list_first(t) + t.size() * n).div_ceil(a) * a
+            }
+            Ty::Held { size, .. } => *size,
         }
+    }
+
+    /// Where a `List<t, N>`'s first slot starts, after its u32 length: 4,
+    /// or 8 when `t` aligns to 8.
+    pub fn list_first(t: &Ty) -> usize {
+        if t.align() >= 8 { 8 } else { 4 }
     }
 
     /// Whether it's a signed integer.
@@ -161,6 +188,8 @@ impl Ty {
             Ty::Option(t) => format!("Option<{}>", t.rust()),
             Ty::Vec(t) => format!("Vec<{}>", t.rust()),
             Ty::Defined(s) => format!("&{s}"),
+            Ty::List(t, n) => format!("List<{}, {n}>", t.rust()),
+            Ty::Held { name, .. } => name.clone(),
         }
     }
 
@@ -170,6 +199,8 @@ impl Ty {
             Ty::U32 | Ty::I32 => 4,
             Ty::U64 | Ty::U128 | Ty::I64 | Ty::I128 | Ty::Ref(_) => 8,
             Ty::Array(t, _) => t.align(),
+            Ty::List(t, _) => t.align().max(4),
+            Ty::Held { align, .. } => *align,
             _ => 1,
         }
     }
@@ -290,6 +321,17 @@ pub struct ErrorCode {
     pub msg: String,
 }
 
+/// A struct account data holds in place (`layouts` in the IDL): its
+/// fields at their offsets from the struct's start.
+#[derive(Debug)]
+pub struct Layout {
+    pub name: String,
+    pub size: usize,
+    pub align: usize,
+    pub fields: Vec<Field>,
+    pub offsets: Vec<usize>,
+}
+
 /// A struct that instruction arguments name with `{ "defined": .. }`.
 #[derive(Debug)]
 pub struct TypeDef {
@@ -306,15 +348,39 @@ pub struct Idl {
     pub events: Vec<Event>,
     pub errors: Vec<ErrorCode>,
     pub types: Vec<TypeDef>,
+    pub layouts: Vec<Layout>,
 }
 
 /// The struct names a type uses through `defined`, at any depth.
 fn defined_names<'a>(t: &'a Ty, out: &mut Vec<&'a str>) {
     match t {
         Ty::Defined(n) => out.push(n),
-        Ty::Option(t) | Ty::Vec(t) | Ty::Array(t, _) => defined_names(t, out),
+        Ty::Option(t) | Ty::Vec(t) | Ty::Array(t, _) | Ty::List(t, _) => defined_names(t, out),
         _ => {}
     }
+}
+
+/// Whether a type has a `List` or a held struct anywhere, which only
+/// account data can.
+fn held(t: &Ty) -> bool {
+    match t {
+        Ty::List(..) | Ty::Held { .. } => true,
+        Ty::Option(t) | Ty::Vec(t) | Ty::Array(t, _) => held(t),
+        _ => false,
+    }
+}
+
+/// In account data, `defined` names a struct of `layouts`, held in place.
+fn hold(t: Ty, sizes: &[(String, usize, usize)], what: &str) -> Result<Ty, String> {
+    Ok(match t {
+        Ty::Defined(n) => {
+            let (_, size, align) = sizes.iter().find(|(name, ..)| *name == n).ok_or(format!("`{what}` holds a `{n}`, which `layouts` doesn't list"))?;
+            Ty::Held { name: n, size: *size, align: *align }
+        }
+        Ty::Array(t, n) => Ty::Array(Box::new(hold(*t, sizes, what)?), n),
+        Ty::List(t, n) => Ty::List(Box::new(hold(*t, sizes, what)?), n),
+        t => t,
+    })
 }
 
 /// Refuses a field of an account or event whose size varies.
@@ -448,6 +514,59 @@ impl Idl {
                 }
             }
         }
+        // Held structs first: account fields name them.
+        let raw = list(&v, "layouts")?;
+        let mut sizes: Vec<(String, usize, usize)> = vec![];
+        for l in &raw {
+            // Named by its path from the root, `m::Inner`.
+            let n = l.get("name").and_then(Value::as_str).ok_or("a layout needs a name")?;
+            for part in n.split("::") {
+                ident(Some(&Value::from(part)), "a layout")?;
+            }
+            let n = n.to_string();
+            if sizes.iter().any(|(m, ..)| *m == n) {
+                return Err(format!("two layouts are named `{n}`"));
+            }
+            let size = l.get("size").and_then(Value::as_u64).ok_or(format!("layout `{n}` needs a `size`"))? as usize;
+            let align = l.get("align").and_then(Value::as_u64).filter(|a| a.is_power_of_two() && *a <= 16).ok_or(format!("layout `{n}` needs an `align` of 1, 2, 4, 8 or 16"))? as usize;
+            if sizes.iter().any(|(m, ..)| m.replace("::", "_") == n.replace("::", "_")) {
+                return Err(format!("layouts `{n}` and another would have one name in a client"));
+            }
+            sizes.push((n, size, align));
+        }
+        let mut layouts = vec![];
+        for (l, (n, size, align)) in raw.iter().zip(&sizes) {
+            let fs = fields(l, "fields", n)?.into_iter().map(|f| Ok(Field { ty: hold(f.ty, &sizes, &f.name)?, name: f.name })).collect::<Result<Vec<_>, String>>()?;
+            fixed_fields(&fs, n)?;
+            let offsets = list(l, "fields")?.iter().map(|f| f.get("offset").and_then(Value::as_u64).map(|o| o as usize)).collect::<Option<Vec<_>>>().ok_or(format!("layout `{n}`: every field needs an `offset`"))?;
+            if fs.iter().zip(&offsets).any(|(f, o)| o + f.ty.size() > *size) {
+                return Err(format!("layout `{n}`: a field runs past its size"));
+            }
+            layouts.push(Layout { name: n.clone(), size: *size, align: *align, fields: fs, offsets });
+        }
+        // A struct can't hold itself in place.
+        for l in &layouts {
+            let mut todo = vec![l.name.as_str()];
+            let mut seen: Vec<&str> = vec![];
+            while let Some(n) = todo.pop() {
+                let Some(def) = layouts.iter().find(|d| d.name == n) else { continue };
+                for f in &def.fields {
+                    let mut t = &f.ty;
+                    while let Ty::Array(e, _) | Ty::List(e, _) = t {
+                        t = e;
+                    }
+                    if let Ty::Held { name, .. } = t {
+                        if *name == l.name {
+                            return Err(format!("the layout `{}` holds itself", l.name));
+                        }
+                        if !seen.contains(&name.as_str()) {
+                            seen.push(name);
+                            todo.push(name);
+                        }
+                    }
+                }
+            }
+        }
         let mut accounts = vec![];
         for a in list(&v, "accounts")? {
             let n = ident(a.get("name"), "an account type")?;
@@ -456,7 +575,7 @@ impl Idl {
                 "packed" => true,
                 other => return Err(format!("`{n}`: layout `{other}` is neither \"c\" nor \"packed\"")),
             };
-            let fields = fields(a, "fields", &n)?;
+            let fields = fields(a, "fields", &n)?.into_iter().map(|f| Ok(Field { ty: hold(f.ty, &sizes, &f.name)?, name: f.name })).collect::<Result<Vec<_>, String>>()?;
             fixed_fields(&fields, &n)?;
             let offsets: Vec<Option<usize>> = list(a, "fields")?.iter().map(|f| f.get("offset").and_then(Value::as_u64).map(|o| o as usize)).collect();
             let stated = match (a.get("size").and_then(Value::as_u64), offsets.iter().all(Option::is_some)) {
@@ -505,6 +624,9 @@ impl Idl {
         }
         let all_args = instructions.iter().flat_map(|ix| ix.args.iter()).chain(types.iter().flat_map(|t| t.fields.iter()));
         for f in all_args {
+            if held(&f.ty) {
+                return Err(format!("`{}`: a `list` or a held struct can only be in account data", f.name));
+            }
             let mut used = vec![];
             defined_names(&f.ty, &mut used);
             if let Some(missing) = used.into_iter().find(|n| !types.iter().any(|t| t.name == *n)) {
@@ -533,7 +655,7 @@ impl Idl {
                 }
             }
         }
-        Ok(Idl { name, version, instructions, accounts, events, errors, types })
+        Ok(Idl { name, version, instructions, accounts, events, errors, types, layouts })
     }
 }
 

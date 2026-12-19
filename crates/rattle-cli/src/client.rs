@@ -2,7 +2,7 @@
 //! The IDL itself is parsed and described in the rattle-build crate
 //! (crates/rattle-build/src/idl.rs) and in docs/clients.md.
 
-use rattle_build::idl::{AccountMeta, AccountType, Event, Idl, Instruction, Seed, Ty, TypeDef, GENERATED_ERRORS};
+use rattle_build::idl::{AccountMeta, AccountType, Event, Idl, Instruction, Layout, Seed, Ty, TypeDef, GENERATED_ERRORS};
 use crate::Opts;
 use std::fmt::Write as _;
 
@@ -22,7 +22,15 @@ fn ts_type(t: &Ty) -> String {
             _ => format!("{}[]", ts_type(t)),
         },
         Ty::Defined(n) => pascal(n),
+        Ty::List(t, _) => format!("{}[]", ts_type(t)),
+        Ty::Held { name, .. } => held_name(name),
     }
+}
+
+/// A held struct's TypeScript name: a path's `::` as `_` (as in Anchor's
+/// IDL), then Pascal case, so `m::Inner` is `MInner`.
+fn held_name(name: &str) -> String {
+    pascal(&name.replace("::", "_"))
 }
 
 /// A TypeScript expression reading a `t` from `data` at the byte offset
@@ -39,6 +47,11 @@ fn read_expr(t: &Ty, at: &str, depth: usize) -> String {
             let i = format!("i{depth}");
             format!("Array.from({{ length: {n} }}, (_, {i}) => {})", read_expr(e, &format!("{at} + {i} * {}", e.size()), depth + 1))
         }
+        Ty::List(e, n) => {
+            let o = format!("o{depth}");
+            format!("readList(data, {at}, {n}, {}, {}, ({o}) => {})", Ty::list_first(e), e.size(), read_expr(e, &o, depth + 1))
+        }
+        Ty::Held { name, .. } => format!("read{}(data, {at})", held_name(name)),
         t => format!("Number(readUint(data, {at}, {}))", t.size()),
     }
 }
@@ -192,12 +205,23 @@ function borshVec<T>(items: T[], each: (x: T) => Uint8Array): Buffer {
   return concat([uint(items.length, 4), ...items.map(each)]);
 }
 
+// A `List<T, N>` in account data: a u32 length, then N slots from
+// `first`, the first length of them in use.
+function readList<T>(data: Uint8Array, at: number, capacity: number, first: number, size: number, read: (at: number) => T): T[] {
+  const length = Number(readUint(data, at, 4));
+  if (length > capacity) throw new RangeError(`a list of at most ${capacity} says it holds ${length}`);
+  return Array.from({ length }, (_, i) => read(at + first + i * size));
+}
+
 function borshOption<T>(v: T | null | undefined, some: (x: T) => Uint8Array): Uint8Array {
   return v === null || v === undefined ? Uint8Array.of(0) : concat([Uint8Array.of(1), some(v)]);
 }
 
 "#,
     );
+    for l in &idl.layouts {
+        layout(w, l, idl);
+    }
     for d in &idl.types {
         type_def(w, d, idl);
     }
@@ -627,6 +651,27 @@ fn type_def(w: &mut String, d: &TypeDef, idl: &Idl) {
     let _ = writeln!(w, "}}\n");
 }
 
+/// A held struct's interface (unless an account type or an argument struct
+/// of the name has it) and its reader.
+fn layout(w: &mut String, l: &Layout, idl: &Idl) {
+    let p = held_name(&l.name);
+    if !idl.accounts.iter().any(|a| pascal(&a.name) == p) && !idl.types.iter().any(|d| pascal(&d.name) == p) {
+        let _ = writeln!(w, "export interface {p} {{");
+        for f in &l.fields {
+            let _ = writeln!(w, "  {}: {};", camel(&f.name), ts_type(&f.ty));
+        }
+        let _ = writeln!(w, "}}\n");
+    }
+    let _ = writeln!(w, "/** Reads {} `{}` held in account data at `at` ({} bytes). */", article(&l.name), l.name, l.size);
+    let _ = writeln!(w, "function read{p}(data: Uint8Array, at: number): {p} {{");
+    let _ = writeln!(w, "  return {{");
+    for (f, o) in l.fields.iter().zip(&l.offsets) {
+        let _ = writeln!(w, "    {}: {},", camel(&f.name), read_expr(&f.ty, &format!("at + {o}"), 0));
+    }
+    let _ = writeln!(w, "  }};");
+    let _ = writeln!(w, "}}\n");
+}
+
 fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
@@ -800,5 +845,83 @@ mod seed_tests {
         // Anchor's spelling of `defined` reads too.
         let anchor = ARGS.replace(r#"{ "defined": "Leg" }"#, r#"{ "defined": { "name": "Leg" } }"#);
         assert!(Idl::parse(&anchor).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod held_tests {
+    use super::*;
+
+    /// The compiler's IDL of a program whose account holds structs in place
+    /// and `List`s (its own test's `Book`), read and turned into readers.
+    const BOOK: &str = r#"
+mod m {
+    #[repr(C)]
+    pub struct Inner { pub a: u64 }
+}
+#[repr(C)]
+struct Order { price: u64, size: u32, bid: bool }
+#[repr(C, packed)]
+struct Leg { a: u64, b: bool }
+#[repr(C)]
+struct Book { tag: u8, orders: List<Order, 3>, legs: List<Leg, 2>, best: Order, pair: [Leg; 2], admins: [Pubkey; 2], xs: List<u64, 2>, ins: List<m::Inner, 1> }
+#[accounts]
+struct Use { #[writable] book: Account<Book> }
+#[instruction(0)]
+fn f(a: &Use) -> u64 { a.book.orders.push_zeroed().price = 1; a.book.ins.push_zeroed().a = 2; 0 }
+"#;
+
+    #[test]
+    fn reads_lists_and_structs_held_in_place() {
+        let text = rattle_build::rattlec::idl_files("p.rt", BOOK, &mut |_| None, "p").unwrap();
+        let idl = Idl::parse(&text).unwrap();
+        let book = &idl.accounts[0];
+        // The sizes worked out from the types agree with the stated offsets.
+        let sizes: Vec<usize> = book.fields.iter().map(|f| f.ty.size()).collect();
+        let offsets = book.offsets();
+        for i in 0..sizes.len() - 1 {
+            assert!(offsets[i] + sizes[i] <= offsets[i + 1], "{} overlaps the next", book.fields[i].name);
+        }
+        assert_eq!(&sizes[1..3], &[56, 24]);
+        assert_eq!(book.size(), 8 + 232);
+        let ts = typescript(&idl);
+        for want in [
+            "export interface Order {",
+            "export interface MInner {",
+            "  orders: Order[];",
+            "  best: Order;",
+            "  pair: Leg[];",
+            "  ins: MInner[];",
+            "orders: readList(data, 16, 3, 8, 16, (o0) => readOrder(data, o0)),",
+            "legs: readList(data, 72, 2, 4, 9, (o0) => readLeg(data, o0)),",
+            "best: readOrder(data, 96),",
+            "pair: Array.from({ length: 2 }, (_, i0) => readLeg(data, 112 + i0 * 9)),",
+            "xs: readList(data, 200, 2, 8, 8, (o0) => readUint(data, o0, 8)),",
+            "ins: readList(data, 224, 1, 8, 8, (o0) => readMInner(data, o0)),",
+            "function readOrder(data: Uint8Array, at: number): Order {",
+            "    size: Number(readUint(data, at + 8, 4)),",
+            "    bid: data[at + 12] !== 0,",
+            "    b: data[at + 8] !== 0,",
+        ] {
+            assert!(ts.contains(want), "missing {want}\n{ts}");
+        }
+    }
+
+    #[test]
+    fn refuses_what_held_structs_cant_be() {
+        let refused = |idl: &str, why: &str| {
+            let e = Idl::parse(idl).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        };
+        let account = |field: &str, layouts: &str| format!(r#"{{ "name": "p", "accounts": [{{ "name": "A", "fields": [{{ "name": "x", "type": {field} }}] }}], "layouts": [{layouts}] }}"#);
+        refused(&account(r#"{ "defined": "Nope" }"#, ""), "`layouts` doesn't list");
+        refused(&account(r#"{ "list": ["u8", 0] }"#, ""), "capacity from 1");
+        let me = r#"{ "name": "S", "size": 8, "align": 8, "fields": [{ "name": "s", "type": { "defined": "S" }, "offset": 0 }] }"#;
+        refused(&account(r#"{ "defined": "S" }"#, me), "holds itself");
+        let past = r#"{ "name": "S", "size": 4, "align": 4, "fields": [{ "name": "a", "type": "u64", "offset": 0 }] }"#;
+        refused(&account(r#"{ "defined": "S" }"#, past), "runs past its size");
+        refused(r#"{ "name": "p", "instructions": [{ "name": "f", "discriminator": 0, "args": [{ "name": "l", "type": { "list": ["u8", 2] } }] }] }"#, "only be in account data");
+        let two = r#"{ "name": "m::S", "size": 1, "align": 1, "fields": [] }, { "name": "m_S", "size": 1, "align": 1, "fields": [] }"#;
+        refused(&account(r#""u8""#, two), "one name in a client");
     }
 }

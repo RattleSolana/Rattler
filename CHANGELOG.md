@@ -21,6 +21,11 @@
   VM against a program made of the compiler's own argument tests: what the
   program decodes is what those tests expect, and the bytes are the
   `borsh` crate's.
+* Generated clients read structs held in place in account data, arrays
+  of them, and `List<T, N>`s (an array of the slots in use; a stored
+  length past the capacity is refused): each held struct gets an
+  interface and a reader, from the IDL's `layouts`. `clients/held` checks
+  them against an order book written by a program in Solana's VM.
 * `rattle build` prints the compiler's warnings, such as a store into the
   memory its generated code uses (`0x3_0000_7000` to `0x3_0000_8000`).
 * `rattle doctor` looks for a standalone compiler, `rattlec`, or
@@ -39,8 +44,12 @@
 
 ### Changes
 
-* On rattlec e85e6f5 (main, ahead of v0.4.0): the compiler's crate is
-  `rattlec` now, and the docs call it that. Its instruction arguments
+* On rattlec 0.4.0 (f8f0eee): the compiler's crate is `rattlec` now, and
+  the docs call it that. Programs get its `List<T, N>`, structs held in
+  place, `for x in` loops, and its lib/system.rt and lib/token.rt CPI
+  helpers; names that start with `__` are the compiler's (none of std or
+  the templates used one). std keeps its own `create_or_adopt`, which
+  refuses an account in use with ACCOUNT_IN_USE before any call. Its instruction arguments
   are Borsh's layout, decoded strictly (data that is too short, too long
   or malformed is refused with 101), which costs simple instructions about
   20 compute units; every template's bench baseline is re-saved.
@@ -51,7 +60,7 @@
 * The compiler's repository is now
   [RattleSolana/rattlec](https://github.com/RattleSolana/rattlec) (the old
   address redirects): the dependency, the lockfiles and the docs point
-  there. Same commit, same `rattle-svm` crate.
+  there.
 
 ## 0.2.0 (2026-12-19)
 

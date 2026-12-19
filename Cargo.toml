@@ -5,9 +5,8 @@ exclude = ["std/tests"]
 resolver = "2"
 
 [workspace.dependencies]
-# The compiler, pinned to a commit of RattleSolana/rattlec's main, ahead
-# of its v0.4.0 tag (repin to the tag once it exists). To move to a newer
-# compiler: change `rev`, run
+# The compiler, pinned to the commit of RattleSolana/rattlec tagged
+# v0.4.0. To move to a newer compiler: change `rev`, run
 # `cargo update -p rattlec`, then the full test suite (see CONTRIBUTING
 # in README.md).
-rattlec = { git = "https://github.com/RattleSolana/rattlec", rev = "e85e6f5bdca27356a4442264fcb69ebdccd0f89b" }
+rattlec = { git = "https://github.com/RattleSolana/rattlec", rev = "f8f0eee584b57490a6821973b0a8f91bdc2fa01c" }

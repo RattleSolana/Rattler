@@ -191,6 +191,21 @@ try {
       throw new Error(`rattle test --ts failed:\n${e.stdout}\n${e.stderr}`);
     }
   });
+
+  await test("account data: the client reads the lists and structs the program holds in place", async () => {
+    execFileSync(rattle, ["new", "held", "--template", "counter"], { cwd: dir, stdio: "pipe" });
+    const project = join(dir, "held");
+    const here = new URL("./held/", import.meta.url).pathname;
+    copyFileSync(join(here, "book.rt"), join(project, "src", "lib.rt"));
+    const ts = join(project, "tests", "ts");
+    for (const f of readdirSync(ts).filter((f) => f.endsWith(".test.ts"))) rmSync(join(ts, f));
+    copyFileSync(join(here, "held.test.ts"), join(ts, "held.test.ts"));
+    try {
+      execFileSync(rattle, ["test", "--ts"], { cwd: project, stdio: "pipe" });
+    } catch (e) {
+      throw new Error(`rattle test --ts failed:\n${e.stdout}\n${e.stderr}`);
+    }
+  });
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

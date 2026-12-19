@@ -201,6 +201,12 @@ fn system_allocate_assign(new: &Account, system: &Account, space: u64, owner: u6
 /// same as a created one; the lamports sent stay in it. An account that
 /// already has data or another owner was created already:
 /// ACCOUNT_IN_USE.
+///
+/// rattlec 0.4.0's lib/system.rt has a `create_or_adopt` too. This one
+/// stays: it refuses an account in use itself, with ACCOUNT_IN_USE, before
+/// any call (that one leaves it to the system program, whose error says
+/// less), works out the rent itself, and builds its calls in std's own
+/// buffer rather than lib/cpi.rt's.
 pub fn create_or_adopt(payer: &Account, new: &Account, system: &Account, space: u64, owner: u64, n_seeds: u64) -> u64 {
     if !is_program(system, system_program_id()) {
         return WRONG_PROGRAM;

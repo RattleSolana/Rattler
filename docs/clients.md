@@ -135,6 +135,15 @@ values that don't fit rather than truncating them. Names become camelCase.
   Rattle: each integer aligned to its size, at most 8; `pubkey`, bytes and
   `bool` aligned to 1; the size rounded up to the largest alignment.
   `"packed"` matches `#[repr(C, packed)]`.
+* **Held structs and lists** (account data only, from the compiler):
+  `{ "defined": "Name" }` is a struct held in place, which the IDL's
+  `layouts` lists with its `size`, `align` and fields' offsets (a struct
+  from a module by its path, `m::Inner`, which the client calls `MInner`);
+  `{ "list": [T, N] }` is a `List<T, N>`, a u32 length, then N slots
+  from offset 4 (8 when `T` aligns to 8). The client reads a held struct
+  as an object, and a list as an array of the slots in use; a stored
+  length past N is refused with a `RangeError` rather than read past the
+  list. `clients/held` checks them against a program in Solana's VM.
 * **Events**: an 8-byte discriminator, then the fields packed in order,
   little-endian, with no padding.
 * **Errors**: the codes a program returns, as a failed transaction's
