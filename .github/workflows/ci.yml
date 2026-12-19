@@ -112,3 +112,19 @@ jobs:
         with:
           name: rattle-vsix
           path: editors/vscode/*.vsix
+
+  macos-cross:
+    name: rattle for macOS (arm64), cross-built as the release builds it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install ziglang==0.13.0
+          cargo install --locked cargo-zigbuild@0.19.8
+          rustup target add aarch64-apple-darwin
+          cargo zigbuild --release --locked -p rattle-cli --target aarch64-apple-darwin
+          file target/aarch64-apple-darwin/release/rattle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattle-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release/rattle
