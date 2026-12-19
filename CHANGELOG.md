@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-19)
+
+On rattlec 0.4.0 (f8f0eee). Projects made by `rattle new --template blank`
+before this release keep `Error::code() -> u32`; new ones return
+`Option<u32>` (see Changed).
 
 ### Added
 
