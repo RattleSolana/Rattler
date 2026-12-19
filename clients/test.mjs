@@ -144,10 +144,10 @@ try {
   });
 
   await test("seeded accounts: derived from the IDL's seeds when left out", async () => {
-    // amm create: the pool from ("pool", mint a, mint b), then the authority
-    // from ("authority", pool).
+    // amm create: the pool from ("pool", admin, mint a, mint b), then the
+    // authority from ("authority", pool).
     const ix = amm.create(pid, { admin: k(1), mintA: k(3), mintB: k(4), vaultA: k(5), vaultB: k(6) }, {});
-    const [pool] = PublicKey.findProgramAddressSync([Buffer.from("pool"), k(3).toBuffer(), k(4).toBuffer()], pid);
+    const [pool] = PublicKey.findProgramAddressSync([Buffer.from("pool"), k(1).toBuffer(), k(3).toBuffer(), k(4).toBuffer()], pid);
     const [authority] = PublicKey.findProgramAddressSync([Buffer.from("authority"), pool.toBuffer()], pid);
     assert.ok(ix.keys[1].pubkey.equals(pool));
     assert.ok(ix.keys[2].pubkey.equals(authority));
