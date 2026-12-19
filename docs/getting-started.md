@@ -12,8 +12,13 @@ cargo install --locked --git https://github.com/RattleSolana/Rattler rattle-cli
 ```
 
 That installs `rattle`. It has the Rattle compiler built in, so there is
-nothing else to install. (Prebuilt binaries for Linux, macOS and Windows
-will be attached to Rattler's releases from the first tagged version.)
+nothing else to install.
+
+Or download `rattle` from the
+[releases](https://github.com/RattleSolana/Rattler/releases), for Linux
+(x86_64), macOS (Apple silicon) or Windows (x86_64), unpack it, and put it
+on your PATH. `rattle test` still needs Rust: the tests are a Rust crate.
+`rattle doctor` checks what's there.
 
 ## Make a project
 

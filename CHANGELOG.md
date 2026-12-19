@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-19)
+
+The first release, on Rattle-Svm 96d7187.
 
 * Docs: a [five-minute tutorial](docs/tutorial.md) with real output (new,
   a mistake the compiler catches, a test, the IDL and client, devnet deploy
