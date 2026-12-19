@@ -167,3 +167,23 @@ pub fn move_lamports(from: &mut Account, to: &mut Account, lamports: u64) {
     from.lamports -= lamports;
     to.lamports += lamports;
 }
+
+/// Scratch for `set_discriminator`'s digest: the library's call data area,
+/// free between calls.
+const DIGEST: u64 = 0x3_0000_0600;
+
+/// Makes `a` an `Account<T>` for declared instructions: writes T's
+/// discriminator, the first 8 bytes of SHA-256(`tag`), to the start of its
+/// data, where `tag` is "account:T" (`T` without its module path). Call it
+/// on an account this program just created; `T` itself then starts at
+/// `data(a) + 8`. (An account created before the instruction can instead
+/// be declared `#[init]`, and the compiler writes it.)
+pub fn set_discriminator(a: &mut Account, tag: &str) {
+    sha256(tag, DIGEST);
+    memcpy(data(a), DIGEST, 8);
+}
+
+/// Where an `Account<T>`'s `T` starts: after its 8-byte discriminator.
+pub fn typed_data(a: &Account) -> u64 {
+    data(a) + 8
+}

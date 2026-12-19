@@ -173,6 +173,11 @@ fn entrypoint(input: u64) -> u64 {
         log_u64(rent_exempt(word(data, 1)), 0, 0, 0, 0);
         return 0;
     }
+    if tag == 19 {
+        // [a w (this program's)]: write the discriminator of "account:Vault"
+        set_discriminator(account(input, 0), "account:Vault");
+        return 0;
+    }
     if tag == 14 {
         // [a w (this program's), b w]: move word 1 lamports directly
         move_lamports(account(input, 0), account(input, 1), word(data, 1));
