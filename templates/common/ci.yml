@@ -1,0 +1,28 @@
+# {{name}}'s CI: builds the program, runs its tests in Solana's VM, and
+# fails if an instruction's compute units or the program's size grow more
+# than 5% past bench.json. After a change you mean, save a new baseline
+# with `rattle bench --save bench.json` and commit it.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/rattle
+            tests/target
+          key: rattle-{{version}}-${{ hashFiles('tests/Cargo.lock') }}
+      - name: Install rattle {{version}}
+        run: command -v rattle || cargo install --locked --git https://github.com/RattleSolana/Rattler --tag v{{version}} rattle-cli
+      - run: rattle test
+      - run: rattle bench --baseline bench.json --max-regression 5

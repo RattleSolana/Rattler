@@ -1,0 +1,24 @@
+{
+  "instructions": {
+    "cancel": {
+      "calls": 1,
+      "max": 3998,
+      "median": 3998,
+      "min": 3998
+    },
+    "make": {
+      "calls": 11,
+      "max": 30977,
+      "median": 24977,
+      "min": 21977
+    },
+    "take": {
+      "calls": 1,
+      "max": 5885,
+      "median": 5885,
+      "min": 5885
+    }
+  },
+  "program": "{{name}}",
+  "size": 50304
+}

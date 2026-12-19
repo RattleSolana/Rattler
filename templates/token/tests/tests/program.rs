@@ -11,11 +11,6 @@ use solana_signer::Signer;
 use solana_transaction::Transaction;
 use std::str::FromStr;
 
-fn program() -> Vec<u8> {
-    let path = std::env::var("RATTLE_PROGRAM").unwrap_or_else(|_| format!("{}/../target/deploy/{{name}}.so", env!("CARGO_MANIFEST_DIR")));
-    std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {path}: {e}; run `rattle build` (or `rattle test`) first"))
-}
-
 fn id(s: &str) -> Address {
     Address::from_str(s).unwrap()
 }
@@ -41,9 +36,9 @@ struct T {
 impl T {
     fn new() -> T {
         let mut svm = LiteSVM::new().with_mainnet_features();
-        let id = Address::new_unique();
-        svm.add_program(id, &program()).unwrap();
-        let admin = Keypair::new();
+        let id = harness::address();
+        harness::add_program(&mut svm, id);
+        let admin = harness::keypair();
         svm.airdrop(&admin.pubkey(), 10_000_000_000).unwrap();
         let pda = |seed: &[u8]| Address::find_program_address(&[seed], &id).0;
         T { config: pda(b"config"), mint: pda(b"mint"), authority: pda(b"authority"), svm, id, admin }
@@ -53,7 +48,7 @@ impl T {
         self.svm.expire_blockhash();
         let ix = Instruction { program_id: self.id, accounts, data };
         let tx = Transaction::new(signers, Message::new(&[ix], Some(&signers[0].pubkey())), self.svm.latest_blockhash());
-        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
+        harness::send(&mut self.svm, tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
     }
 
     fn create(&mut self) -> Result<(), String> {
@@ -76,7 +71,7 @@ impl T {
     /// Opens `owner`'s token account, paid by a fresh payer (an account may
     /// appear only once in an instruction).
     fn open(&mut self, owner: &Address) -> Address {
-        let payer = Keypair::new();
+        let payer = harness::keypair();
         self.svm.airdrop(&payer.pubkey(), 1_000_000_000).unwrap();
         let ata = self.ata(owner);
         let accounts = vec![
@@ -130,9 +125,9 @@ fn creates_a_mint_the_program_controls() {
 fn the_admin_mints_and_holders_transfer() {
     let mut t = T::new();
     t.create().unwrap();
-    let alice = Keypair::new();
+    let alice = harness::keypair();
     t.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
-    let bob = Address::new_unique();
+    let bob = harness::address();
     let (a, b) = (t.open(&alice.pubkey()), t.open(&bob));
     let admin = t.admin.insecure_clone();
     t.mint_to(&admin, &a, 1_000).unwrap();
@@ -149,7 +144,7 @@ fn the_admin_mints_and_holders_transfer() {
 fn only_the_admin_mints() {
     let mut t = T::new();
     t.create().unwrap();
-    let mallory = Keypair::new();
+    let mallory = harness::keypair();
     t.svm.airdrop(&mallory.pubkey(), 1_000_000_000).unwrap();
     let m = t.open(&mallory.pubkey());
     let err = t.mint_to(&mallory, &m, 1_000_000).unwrap_err();
@@ -162,9 +157,9 @@ fn refuses_a_fake_config() {
     let mut t = T::new();
     t.create().unwrap();
     // Mallory's own "config", naming her admin, owned by another program.
-    let mallory = Keypair::new();
+    let mallory = harness::keypair();
     t.svm.airdrop(&mallory.pubkey(), 1_000_000_000).unwrap();
-    let fake = Address::new_unique();
+    let fake = harness::address();
     let mut data = mallory.pubkey().as_ref().to_vec();
     data.extend_from_slice(&[0, 0]);
     t.svm.set_account(fake, solana_account::Account { lamports: 1_000_000_000, data, owner: system(), executable: false, rent_epoch: 0 }).unwrap();
@@ -200,7 +195,7 @@ fn attack_a_config_of_another_type() {
     t.create().unwrap();
     // The config's address and owner, naming Mallory as admin, but not a
     // Config: its discriminator is another type's.
-    let mallory = Keypair::new();
+    let mallory = harness::keypair();
     t.svm.airdrop(&mallory.pubkey(), 1_000_000_000).unwrap();
     let mut c = t.svm.get_account(&t.config).unwrap();
     c.data[..8].copy_from_slice(&[9; 8]);
@@ -215,14 +210,14 @@ fn attack_a_config_of_another_type() {
 fn attack_a_token_2022_mint_as_a_token_account() {
     let mut t = T::new();
     t.create().unwrap();
-    let alice = Keypair::new();
+    let alice = harness::keypair();
     t.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
     let a = t.open(&alice.pubkey());
     let admin = t.admin.insecure_clone();
     t.mint_to(&admin, &a, 100).unwrap();
     // A Token-2022 mint with extensions, 183 bytes: passed as the
     // destination token account.
-    let fake = Address::new_unique();
+    let fake = harness::address();
     t.svm.set_account(fake, solana_account::Account { lamports: 1_000_000_000, data: token_2022_mint_with_extensions(&alice.pubkey()), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
     let mut data = vec![3];
     data.extend_from_slice(&1u64.to_le_bytes());
@@ -237,7 +232,7 @@ fn attack_create_again_to_become_the_admin() {
     let mut t = T::new();
     t.create().unwrap();
     let before = t.svm.get_account(&t.config).unwrap().data;
-    let other = Keypair::new();
+    let other = harness::keypair();
     t.svm.airdrop(&other.pubkey(), 10_000_000_000).unwrap();
     t.admin = other;
     assert!(t.create().is_err());

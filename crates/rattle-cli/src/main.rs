@@ -4,6 +4,7 @@
 //! tool is the workflow around it: projects, the standard library, tests,
 //! deploys, byte-for-byte verification and client generation.
 
+mod bench;
 mod client;
 mod compile;
 mod deploy;
@@ -26,7 +27,11 @@ COMMANDS:
                     Create a project: Rattle.toml, src/lib.rt, tests, an IDL
     build           Compile the project to target/deploy/<name>.so (and copy
                     its IDL to target/idl/<name>.json)
-    test            Build, then run the project's tests in Solana's VM
+    test [--ts]     Build, then run the project's tests in Solana's VM: the
+                    Rust tests, or with --ts the TypeScript ones in tests/ts
+    bench [--json] [--save <file>] [--baseline <file>] [--max-regression <pct>]
+                    Compute units per instruction, from the tests' calls, and
+                    the program's size; fails on growth past the baseline
     deploy --cluster <devnet|testnet|localnet|URL> --keypair <payer.json>
            [--program-keypair <file>]
                     Deploy, or upgrade if the program exists. Mainnet needs
@@ -91,6 +96,7 @@ fn run() -> ExitCode {
         Some("new") => new::run(&args[1..]),
         Some("build") => compile::run(&args[1..]).map(|_| ()),
         Some("test") => compile::test(&args[1..]),
+        Some("bench") => bench::run(&args[1..]),
         Some("deploy") => deploy::run(&args[1..]),
         Some("verify") => verify::run(&args[1..]),
         Some("client") => client::run(&args[1..]),
@@ -113,7 +119,7 @@ fn run() -> ExitCode {
     }
 }
 
-const COMMANDS: [&str; 12] = ["new", "build", "test", "deploy", "upgrade", "verify", "client", "idl", "keys", "clean", "doctor", "help"];
+const COMMANDS: [&str; 13] = ["new", "build", "test", "bench", "deploy", "upgrade", "verify", "client", "idl", "keys", "clean", "doctor", "help"];
 
 /// The command closest to a mistyped one, if it's close enough to be a typo.
 fn closest(typed: &str) -> Option<&'static str> {

@@ -9,13 +9,67 @@ account program). `rattle test` builds the program, then runs
 
 ```rust
 let mut svm = LiteSVM::new().with_mainnet_features();
-let id = Address::new_unique();
-svm.add_program(id, &std::fs::read(std::env::var("RATTLE_PROGRAM")?)?)?;
+let id = harness::address();
+harness::add_program(&mut svm, id);
 ```
 
-The templates' tests are the place to start: each has a small harness
-(`send`, helpers per instruction) and tests of both what should work and
-what must be refused.
+`tests/src/lib.rs` is the harness every project gets: `add_program`
+loads the program, `send` sends a transaction (and records its compute
+units for `rattle bench`), and `keypair` and `address` make keys that are
+the same on every run, so a program address's bump, and the compute units
+its check takes, don't change between runs. The templates' tests are the
+place to start: each has helpers per instruction and tests of both what
+should work and what must be refused.
+
+## TypeScript tests
+
+`rattle test --ts` runs the TypeScript tests in `tests/ts/` instead: it
+builds the program, writes the generated client to `tests/ts/client.ts`,
+installs `tests/ts/package.json`'s packages the first time, and runs each
+`*.test.ts` with Node's test runner (Node 22.6 or later runs TypeScript
+itself). The tests use the client the way an app would, against the
+program in litesvm's Node bindings:
+
+```ts
+const { svm, programId } = setup();           // tests/ts/harness.ts
+const owner = funded(svm);
+const r = send(svm, open(programId, { owner: owner.publicKey }, { unlockAt }), [owner]);
+assert.equal(!r.ok && r.name, "StillLocked"); // the error's name, from the client
+```
+
+`tests/ts/harness.ts` has `setup`, `funded`, `send` (success, or the
+error's code and name), `account`, `setAccount`, and SPL Token fixtures
+(`putMint`, `putTokenAccount`, `ata`, `tokenAmount`). Each template has an
+example. litesvm's Node bindings are built for Linux and macOS, not
+Windows.
+
+## Compute units: `rattle bench`
+
+`rattle bench` runs the tests and reports, for each instruction, how many
+times the tests called it successfully and the compute units it used
+(min, median, max), and the program's size:
+
+```console
+$ rattle bench
+  instruction           calls    min CU    median    max CU
+  open                      9      4138      5638     10138
+  deposit                  10      1800      1800      1800
+  withdraw                  3      2533      2533      7033
+```
+
+The spread within one instruction is mostly the program-address checks:
+finding an address's bump costs about 1,500 units per try, and the number
+of tries depends on the keys. With the harness's keys it is the same on
+every run.
+
+`rattle bench --save bench.json` keeps a run; `rattle bench --baseline
+bench.json` compares with it and fails if an instruction's median, or the
+program's size, grew more than `--max-regression` percent (5 by default).
+`--json` prints the run as JSON. Every template comes with its
+`bench.json`, and with a GitHub Actions workflow
+(`.github/workflows/ci.yml`) that runs `rattle test` and `rattle bench
+--baseline bench.json`: after a change you mean, save a new baseline and
+commit it.
 
 ## What to test
 

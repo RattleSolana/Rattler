@@ -1,0 +1,30 @@
+{
+  "instructions": {
+    "create": {
+      "calls": 7,
+      "max": 24431,
+      "median": 12431,
+      "min": 10931
+    },
+    "mint": {
+      "calls": 2,
+      "max": 11557,
+      "median": 7057,
+      "min": 7057
+    },
+    "open": {
+      "calls": 6,
+      "max": 22031,
+      "median": 19031,
+      "min": 17531
+    },
+    "transfer": {
+      "calls": 1,
+      "max": 2073,
+      "median": 2073,
+      "min": 2073
+    }
+  },
+  "program": "{{name}}",
+  "size": 54960
+}

@@ -13,3 +13,7 @@ solana-keypair = "3"
 solana-message = "4"
 solana-signer = "3"
 solana-transaction = "4"
+
+[lib]
+name = "harness"
+path = "src/lib.rs"

@@ -47,7 +47,7 @@ jobs:
         working-directory: std/tests
 
   templates:
-    name: Templates, through `rattle new` and `rattle test`
+    name: Templates, through `rattle new`, `rattle test` (Rust and TypeScript) and `rattle bench`
     needs: rattle
     runs-on: ubuntu-latest
     env:
@@ -67,12 +67,17 @@ jobs:
             ~/.cargo/git
             template-target
           key: templates-${{ runner.os }}-${{ hashFiles('templates/common/tests-Cargo.lock', 'templates/common/tests-rust-toolchain.toml') }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Each project's Rust tests, its TypeScript tests through the generated
+      # client, and its compute units against the template's bench.json.
       - name: Make and test a project from each template
         run: |
           mkdir -p "$RUNNER_TEMP/projects" && cd "$RUNNER_TEMP/projects"
           for t in counter token amm escrow vault; do
             rattle new "my-$t" --template "$t"
-            (cd "my-$t" && rattle test && rattle client)
+            (cd "my-$t" && rattle test && rattle test --ts && rattle bench --baseline bench.json && rattle client)
           done
 
   clients:

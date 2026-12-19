@@ -12,11 +12,6 @@ use solana_signer::Signer;
 use solana_transaction::Transaction;
 use std::str::FromStr;
 
-fn program() -> Vec<u8> {
-    let path = std::env::var("RATTLE_PROGRAM").unwrap_or_else(|_| format!("{}/../target/deploy/{{name}}.so", env!("CARGO_MANIFEST_DIR")));
-    std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {path}: {e}; run `rattle build` (or `rattle test`) first"))
-}
-
 fn id(s: &str) -> Address {
     Address::from_str(s).unwrap()
 }
@@ -71,19 +66,19 @@ struct T {
 impl T {
     fn new() -> T {
         let mut svm = LiteSVM::new().with_mainnet_features();
-        let id = Address::new_unique();
-        svm.add_program(id, &program()).unwrap();
-        let admin = Keypair::new();
+        let id = harness::address();
+        harness::add_program(&mut svm, id);
+        let admin = harness::keypair();
         svm.airdrop(&admin.pubkey(), 10_000_000_000).unwrap();
-        let (mint_a, mint_b) = (Address::new_unique(), Address::new_unique());
+        let (mint_a, mint_b) = (harness::address(), harness::address());
         for m in [mint_a, mint_b] {
-            svm.set_account(m, Account { lamports: 1_000_000_000, data: mint_data(&Address::new_unique()), owner: token(), executable: false, rent_epoch: 0 }).unwrap();
+            svm.set_account(m, Account { lamports: 1_000_000_000, data: mint_data(&harness::address()), owner: token(), executable: false, rent_epoch: 0 }).unwrap();
         }
         let pool = Address::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &id).0;
         let authority = Address::find_program_address(&[b"authority", pool.as_ref()], &id).0;
         let ata = |owner: &Address, mint: &Address| Address::find_program_address(&[owner.as_ref(), token().as_ref(), mint.as_ref()], &ata_program()).0;
         let (vault_a, vault_b) = (ata(&authority, &mint_a), ata(&authority, &mint_b));
-        let (admin_a, admin_b) = (Address::new_unique(), Address::new_unique());
+        let (admin_a, admin_b) = (harness::address(), harness::address());
         let mut t = T { svm, id, admin, mint_a, mint_b, pool, authority, vault_a, vault_b, admin_a, admin_b };
         let owner = t.admin.pubkey();
         t.token_account(admin_a, mint_a, owner, 1_000_000);
@@ -99,7 +94,7 @@ impl T {
         self.svm.expire_blockhash();
         let ix = Instruction { program_id: self.id, accounts, data };
         let tx = Transaction::new(&[signer], Message::new(&[ix], Some(&signer.pubkey())), self.svm.latest_blockhash());
-        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
+        harness::send(&mut self.svm, tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
     }
 
     fn create(&mut self) -> Result<(), String> {
@@ -174,9 +169,9 @@ impl T {
 
     /// A user with 10,000 of A and an empty B account.
     fn user(&mut self) -> (Keypair, Address, Address) {
-        let u = Keypair::new();
+        let u = harness::keypair();
         self.svm.airdrop(&u.pubkey(), 1_000_000_000).unwrap();
-        let (a, b) = (Address::new_unique(), Address::new_unique());
+        let (a, b) = (harness::address(), harness::address());
         self.token_account(a, self.mint_a, u.pubkey(), 10_000);
         self.token_account(b, self.mint_b, u.pubkey(), 0);
         (u, a, b)
@@ -244,7 +239,7 @@ fn refuses_vaults_that_arent_the_pools() {
     t.deposit(100_000, 200_000).unwrap();
     let (user, ua, ub) = t.user();
     // A "vault" of the attacker's that claims a huge reserve.
-    let fake = Address::new_unique();
+    let fake = harness::address();
     let owner = user.pubkey();
     t.token_account(fake, t.mint_a, owner, 1);
     let err = t.swap(&user, ua, ub, 1_000, 0, true, (fake, t.vault_b)).unwrap_err();
@@ -259,7 +254,7 @@ fn only_the_admin_withdraws() {
     let mut t = T::new();
     t.create().unwrap();
     t.deposit(100_000, 200_000).unwrap();
-    let mallory = Keypair::new();
+    let mallory = harness::keypair();
     t.svm.airdrop(&mallory.pubkey(), 1_000_000_000).unwrap();
     let err = t.withdraw(&mallory, 100_000, 200_000).unwrap_err();
     assert!(err.contains("error: NotTheAdmin"), "{err}");
@@ -326,7 +321,7 @@ fn token_2022() -> Address {
 #[test]
 fn attack_a_multisig_as_a_mint() {
     let mut t = T::new();
-    let fake = Address::new_unique();
+    let fake = harness::address();
     t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_multisig(1), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
     t.mint_b = fake;
     t.pool = Address::find_program_address(&[b"pool", t.mint_a.as_ref(), fake.as_ref()], &t.id).0;
@@ -341,7 +336,7 @@ fn attack_create_the_pool_again() {
     t.create().unwrap();
     let before = t.svm.get_account(&t.pool).unwrap().data;
     // Someone else creates the same pool again, to become its admin.
-    let other = Keypair::new();
+    let other = harness::keypair();
     t.svm.airdrop(&other.pubkey(), 10_000_000_000).unwrap();
     t.admin = other;
     assert!(t.create().is_err());

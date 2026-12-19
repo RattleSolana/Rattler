@@ -16,6 +16,10 @@ const COMMON: &[(&str, &str)] = &[
     ("tests/Cargo.lock", include_str!("../../../templates/common/tests-Cargo.lock")),
     ("tests/rust-toolchain.toml", include_str!("../../../templates/common/tests-rust-toolchain.toml")),
     ("tests/src/lib.rs", include_str!("../../../templates/common/tests-lib.rs")),
+    (".github/workflows/ci.yml", include_str!("../../../templates/common/ci.yml")),
+    ("tests/ts/package.json", include_str!("../../../templates/common/ts-package.json")),
+    ("tests/ts/package-lock.json", include_str!("../../../templates/common/ts-package-lock.json")),
+    ("tests/ts/harness.ts", include_str!("../../../templates/common/ts-harness.ts")),
 ];
 
 /// Each template's own files.
@@ -27,6 +31,8 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
             // No idl.json: the compiler writes the IDL from the declarations.
             ("src/lib.rt", include_str!("../../../templates/counter/src/lib.rt")),
             ("tests/tests/program.rs", include_str!("../../../templates/counter/tests/tests/program.rs")),
+            ("bench.json", include_str!("../../../templates/counter/bench.json")),
+            ("tests/ts/counter.test.ts", include_str!("../../../templates/counter/tests/ts/counter.test.ts")),
         ],
     ),
     (
@@ -35,6 +41,8 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
         &[
             ("src/lib.rt", include_str!("../../../templates/token/src/lib.rt")),
             ("tests/tests/program.rs", include_str!("../../../templates/token/tests/tests/program.rs")),
+            ("bench.json", include_str!("../../../templates/token/bench.json")),
+            ("tests/ts/token.test.ts", include_str!("../../../templates/token/tests/ts/token.test.ts")),
         ],
     ),
     (
@@ -43,6 +51,8 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
         &[
             ("src/lib.rt", include_str!("../../../templates/amm/src/lib.rt")),
             ("tests/tests/program.rs", include_str!("../../../templates/amm/tests/tests/program.rs")),
+            ("bench.json", include_str!("../../../templates/amm/bench.json")),
+            ("tests/ts/amm.test.ts", include_str!("../../../templates/amm/tests/ts/amm.test.ts")),
         ],
     ),
     (
@@ -51,6 +61,8 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
         &[
             ("src/lib.rt", include_str!("../../../templates/escrow/src/lib.rt")),
             ("tests/tests/program.rs", include_str!("../../../templates/escrow/tests/tests/program.rs")),
+            ("bench.json", include_str!("../../../templates/escrow/bench.json")),
+            ("tests/ts/escrow.test.ts", include_str!("../../../templates/escrow/tests/ts/escrow.test.ts")),
         ],
     ),
     (
@@ -59,6 +71,8 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
         &[
             ("src/lib.rt", include_str!("../../../templates/vault/src/lib.rt")),
             ("tests/tests/program.rs", include_str!("../../../templates/vault/tests/tests/program.rs")),
+            ("bench.json", include_str!("../../../templates/vault/bench.json")),
+            ("tests/ts/vault.test.ts", include_str!("../../../templates/vault/tests/ts/vault.test.ts")),
         ],
     ),
 ];
@@ -77,7 +91,7 @@ pub fn create(dir: &Path, name: &str, template: &str) -> Result<(), String> {
     for (path, text) in COMMON.iter().chain(files.iter()) {
         let out = dir.join(path);
         std::fs::create_dir_all(out.parent().unwrap()).map_err(|e| format!("can't create {}: {e}", out.display()))?;
-        let text = text.replace("{{name}}", name).replace("{{template}}", template);
+        let text = text.replace("{{name}}", name).replace("{{template}}", template).replace("{{version}}", env!("CARGO_PKG_VERSION"));
         std::fs::write(&out, text).map_err(|e| format!("can't write {}: {e}", out.display()))?;
     }
     Ok(())

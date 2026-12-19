@@ -15,11 +15,6 @@ use solana_signer::Signer;
 use solana_transaction::Transaction;
 use std::str::FromStr;
 
-fn program() -> Vec<u8> {
-    let path = std::env::var("RATTLE_PROGRAM").unwrap_or_else(|_| format!("{}/../target/deploy/{{name}}.so", env!("CARGO_MANIFEST_DIR")));
-    std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {path}: {e}; run `rattle build` (or `rattle test`) first"))
-}
-
 fn system() -> Address {
     Address::from_str("11111111111111111111111111111111").unwrap()
 }
@@ -39,9 +34,9 @@ struct T {
 
 fn setup() -> T {
     let mut svm = LiteSVM::new().with_mainnet_features();
-    let id = Address::new_unique();
-    svm.add_program(id, &program()).unwrap();
-    let owner = Keypair::new();
+    let id = harness::address();
+    harness::add_program(&mut svm, id);
+    let owner = harness::keypair();
     svm.airdrop(&owner.pubkey(), 10_000_000_000).unwrap();
     let vault = Address::find_program_address(&[b"vault", owner.pubkey().as_ref()], &id).0;
     let mut t = T { svm, id, owner, vault };
@@ -63,7 +58,7 @@ impl T {
         self.svm.expire_blockhash();
         let ix = Instruction { program_id: self.id, accounts, data };
         let tx = Transaction::new(signers, Message::new(&[ix], Some(&signers[0].pubkey())), self.svm.latest_blockhash());
-        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
+        harness::send(&mut self.svm, tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
     }
 
     fn open_accounts(&self, vault: Address) -> Vec<AccountMeta> {
@@ -97,7 +92,7 @@ fn the_owner_withdraws_once_unlocked() {
     // Less the transaction's fee, 5,000 lamports.
     assert_eq!(t.lamports(&o.pubkey()), before + 3_000_000_000 - 5000);
     // Anyone may pay in.
-    let friend = Keypair::new();
+    let friend = harness::keypair();
     t.svm.airdrop(&friend.pubkey(), 1_000_000_000).unwrap();
     let accounts = vec![AccountMeta::new(friend.pubkey(), true), AccountMeta::new(t.vault, false), AccountMeta::new_readonly(system(), false)];
     t.send(ix_data(1, 500_000_000), accounts, &[&friend]).unwrap();
@@ -118,7 +113,7 @@ fn attack_withdraw_before_the_unlock_time() {
 fn attack_someone_else_withdraws() {
     let mut t = setup();
     t.set_time(UNLOCK);
-    let thief = Keypair::new();
+    let thief = harness::keypair();
     t.svm.airdrop(&thief.pubkey(), 1_000_000_000).unwrap();
     let err = t.withdraw(&thief, t.vault, 1_000_000_000, clock()).unwrap_err();
     // Someone else's vault isn't at the thief's seeds: the compiler's check.
@@ -129,7 +124,7 @@ fn attack_someone_else_withdraws() {
 fn attack_a_fake_clock() {
     let mut t = setup();
     // An account with a clock's layout and a time far in the future.
-    let fake = Address::new_unique();
+    let fake = harness::address();
     let mut data = vec![0u8; 40];
     data[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
     t.svm.set_account(fake, Account { lamports: 1_000_000_000, data, owner: Address::from_str("Sysvar1111111111111111111111111111111111111").unwrap(), executable: false, rent_epoch: 0 }).unwrap();
@@ -144,9 +139,9 @@ fn attack_a_fake_vault() {
     t.set_time(UNLOCK);
     // A vault's bytes, naming the thief as owner, in an account this
     // program doesn't own.
-    let thief = Keypair::new();
+    let thief = harness::keypair();
     t.svm.airdrop(&thief.pubkey(), 1_000_000_000).unwrap();
-    let fake = Address::new_unique();
+    let fake = harness::address();
     let mut data = vec![0u8; 56];
     data[8..40].copy_from_slice(thief.pubkey().as_ref());
     t.svm.set_account(fake, Account { lamports: 5_000_000_000, data, owner: system(), executable: false, rent_epoch: 0 }).unwrap();
@@ -173,7 +168,7 @@ fn attack_empty_the_vault_below_rent() {
 fn attack_open_a_vault_off_its_address() {
     let mut t = setup();
     let o = t.owner.insecure_clone();
-    let elsewhere = Keypair::new();
+    let elsewhere = harness::keypair();
     let mut accounts = t.open_accounts(elsewhere.pubkey());
     accounts[1].is_signer = true;
     let err = t.send(ix_data(0, 0), accounts, &[&o, &elsewhere]).unwrap_err();
@@ -187,7 +182,7 @@ fn attack_open_a_vault_off_its_address() {
 fn attack_withdraw_without_signing() {
     let mut t = setup();
     t.set_time(UNLOCK);
-    let thief = Keypair::new();
+    let thief = harness::keypair();
     t.svm.airdrop(&thief.pubkey(), 1_000_000_000).unwrap();
     // The owner's key, without the owner's signature.
     let accounts = vec![AccountMeta::new(t.owner.pubkey(), false), AccountMeta::new(t.vault, false), AccountMeta::new_readonly(clock(), false)];

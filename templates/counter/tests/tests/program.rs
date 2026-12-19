@@ -10,11 +10,6 @@ use solana_signer::Signer;
 use solana_transaction::Transaction;
 use std::str::FromStr;
 
-fn program() -> Vec<u8> {
-    let path = std::env::var("RATTLE_PROGRAM").unwrap_or_else(|_| format!("{}/../target/deploy/{{name}}.so", env!("CARGO_MANIFEST_DIR")));
-    std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {path}: {e}; run `rattle build` (or `rattle test`) first"))
-}
-
 fn system() -> Address {
     Address::from_str("11111111111111111111111111111111").unwrap()
 }
@@ -27,9 +22,9 @@ struct T {
 
 fn setup() -> T {
     let mut svm = LiteSVM::new().with_mainnet_features();
-    let id = Address::new_unique();
-    svm.add_program(id, &program()).unwrap();
-    let payer = Keypair::new();
+    let id = harness::address();
+    harness::add_program(&mut svm, id);
+    let payer = harness::keypair();
     svm.airdrop(&payer.pubkey(), 10_000_000_000).unwrap();
     T { svm, id, payer }
 }
@@ -40,7 +35,7 @@ impl T {
         let ix = Instruction { program_id: self.id, accounts, data };
         let tx = Transaction::new(signers, Message::new(&[ix], Some(&signers[0].pubkey())), self.svm.latest_blockhash());
         // On failure: the error, then the program's log, so tests can check both.
-        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
+        harness::send(&mut self.svm, tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
     }
 
     fn initialize(&mut self, counter: &Keypair) -> Result<(), String> {
@@ -67,7 +62,7 @@ impl T {
 #[test]
 fn counts() {
     let mut t = setup();
-    let counter = Keypair::new();
+    let counter = harness::keypair();
     t.initialize(&counter).unwrap();
     let a = t.svm.get_account(&counter.pubkey()).unwrap();
     // The type's 8-byte discriminator, then the Counter.
@@ -82,9 +77,9 @@ fn counts() {
 #[test]
 fn only_the_authority_adds() {
     let mut t = setup();
-    let counter = Keypair::new();
+    let counter = harness::keypair();
     t.initialize(&counter).unwrap();
-    let stranger = Keypair::new();
+    let stranger = harness::keypair();
     t.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
     let err = t.increment(&counter.pubkey(), &stranger, 1).unwrap_err();
     assert!(err.contains("Custom(6000)"), "{err}");
@@ -95,7 +90,7 @@ fn only_the_authority_adds() {
 #[test]
 fn overflow_aborts() {
     let mut t = setup();
-    let counter = Keypair::new();
+    let counter = harness::keypair();
     t.initialize(&counter).unwrap();
     let payer = t.payer.insecure_clone();
     t.increment(&counter.pubkey(), &payer, u64::MAX).unwrap();
@@ -106,7 +101,7 @@ fn overflow_aborts() {
 #[test]
 fn refuses_a_counter_it_doesnt_own() {
     let mut t = setup();
-    let fake = Address::new_unique();
+    let fake = harness::address();
     t.svm
         .set_account(fake, solana_account::Account { lamports: 1_000_000_000, data: vec![0; 40], owner: system(), executable: false, rent_epoch: 0 })
         .unwrap();
@@ -118,22 +113,22 @@ fn refuses_a_counter_it_doesnt_own() {
 #[test]
 fn refuses_an_unsigned_authority_and_a_fake_system_program() {
     let mut t = setup();
-    let counter = Keypair::new();
+    let counter = harness::keypair();
     t.initialize(&counter).unwrap();
     let payer = t.payer.insecure_clone();
     let mut data = vec![1];
     data.extend_from_slice(&1u64.to_le_bytes());
-    let accounts = vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(Address::new_unique(), false)];
+    let accounts = vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(harness::address(), false)];
     assert!(t.send(data, accounts, &[&payer]).unwrap_err().contains("Custom(2002)"));
-    let other = Keypair::new();
-    let accounts = vec![AccountMeta::new(other.pubkey(), true), AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(Address::new_unique(), false)];
+    let other = harness::keypair();
+    let accounts = vec![AccountMeta::new(other.pubkey(), true), AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(harness::address(), false)];
     assert!(t.send(vec![0], accounts, &[&payer, &other]).unwrap_err().contains("Custom(2006)"));
 }
 
 #[test]
 fn refuses_bad_instruction_data() {
     let mut t = setup();
-    let counter = Keypair::new();
+    let counter = harness::keypair();
     t.initialize(&counter).unwrap();
     let payer = t.payer.insecure_clone();
     let accounts = vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(payer.pubkey(), true)];
@@ -147,9 +142,9 @@ fn attack_an_account_of_another_type() {
     // An account this program owns, of a Counter's size, naming a stranger
     // as authority: but not a Counter (another type's discriminator, here
     // none). Every Account<T> checks its type's discriminator.
-    let stranger = Keypair::new();
+    let stranger = harness::keypair();
     t.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
-    let fake = Address::new_unique();
+    let fake = harness::address();
     let mut data = vec![0u8; 48];
     data[8..40].copy_from_slice(stranger.pubkey().as_ref());
     t.svm.set_account(fake, solana_account::Account { lamports: 1_000_000_000, data, owner: t.id, executable: false, rent_epoch: 0 }).unwrap();
@@ -160,13 +155,13 @@ fn attack_an_account_of_another_type() {
 #[test]
 fn attack_initialize_again_to_become_the_authority() {
     let mut t = setup();
-    let counter = Keypair::new();
+    let counter = harness::keypair();
     t.initialize(&counter).unwrap();
     let payer = t.payer.insecure_clone();
     t.increment(&counter.pubkey(), &payer, 5).unwrap();
     let before = t.svm.get_account(&counter.pubkey()).unwrap().data;
     // Initialized again, paid by someone else, who would be its authority.
-    let other = Keypair::new();
+    let other = harness::keypair();
     t.svm.airdrop(&other.pubkey(), 10_000_000_000).unwrap();
     t.payer = other;
     assert!(t.initialize(&counter).is_err());

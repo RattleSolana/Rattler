@@ -1,0 +1,30 @@
+{
+  "instructions": {
+    "create": {
+      "calls": 8,
+      "max": 52085,
+      "median": 41585,
+      "min": 37085
+    },
+    "deposit": {
+      "calls": 5,
+      "max": 3815,
+      "median": 3815,
+      "min": 3815
+    },
+    "swap": {
+      "calls": 2,
+      "max": 5890,
+      "median": 5881,
+      "min": 5881
+    },
+    "withdraw": {
+      "calls": 1,
+      "max": 5535,
+      "median": 5535,
+      "min": 5535
+    }
+  },
+  "program": "{{name}}",
+  "size": 51792
+}

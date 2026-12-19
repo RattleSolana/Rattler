@@ -16,11 +16,6 @@ use solana_signer::Signer;
 use solana_transaction::Transaction;
 use std::str::FromStr;
 
-fn program() -> Vec<u8> {
-    let path = std::env::var("RATTLE_PROGRAM").unwrap_or_else(|_| format!("{}/../target/deploy/{{name}}.so", env!("CARGO_MANIFEST_DIR")));
-    std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {path}: {e}; run `rattle build` (or `rattle test`) first"))
-}
-
 fn id(s: &str) -> Address {
     Address::from_str(s).unwrap()
 }
@@ -41,7 +36,7 @@ fn ata(owner: &Address, mint: &Address) -> Address {
 fn mint_data() -> Vec<u8> {
     let mut d = vec![0u8; 82];
     d[0] = 1;
-    d[4..36].copy_from_slice(Address::new_unique().as_ref());
+    d[4..36].copy_from_slice(harness::address().as_ref());
     d[44] = 6; // decimals
     d[45] = 1; // initialized
     d
@@ -79,19 +74,19 @@ struct T {
 impl T {
     fn new() -> T {
         let mut svm = LiteSVM::new().with_mainnet_features();
-        let id = Address::new_unique();
-        svm.add_program(id, &program()).unwrap();
-        let (maker, taker) = (Keypair::new(), Keypair::new());
+        let id = harness::address();
+        harness::add_program(&mut svm, id);
+        let (maker, taker) = (harness::keypair(), harness::keypair());
         for k in [&maker, &taker] {
             svm.airdrop(&k.pubkey(), 10_000_000_000).unwrap();
         }
-        let (mint_a, mint_b) = (Address::new_unique(), Address::new_unique());
+        let (mint_a, mint_b) = (harness::address(), harness::address());
         let put = |svm: &mut LiteSVM, a: Address, data: Vec<u8>| {
             svm.set_account(a, Account { lamports: 1_000_000_000, data, owner: token(), executable: false, rent_epoch: 0 }).unwrap();
         };
         put(&mut svm, mint_a, mint_data());
         put(&mut svm, mint_b, mint_data());
-        let (maker_a, maker_b, taker_a, taker_b) = (Address::new_unique(), Address::new_unique(), Address::new_unique(), Address::new_unique());
+        let (maker_a, maker_b, taker_a, taker_b) = (harness::address(), harness::address(), harness::address(), harness::address());
         put(&mut svm, maker_a, token_data(&mint_a, &maker.pubkey(), OFFER));
         put(&mut svm, maker_b, token_data(&mint_b, &maker.pubkey(), 0));
         put(&mut svm, taker_a, token_data(&mint_a, &taker.pubkey(), 0));
@@ -105,7 +100,7 @@ impl T {
         self.svm.expire_blockhash();
         let ix = Instruction { program_id: self.id, accounts, data };
         let tx = Transaction::new(&[signer], Message::new(&[ix], Some(&signer.pubkey())), self.svm.latest_blockhash());
-        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
+        harness::send(&mut self.svm, tx).map(|_| ()).map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
     }
 
     fn make(&mut self, escrow: Address, vault: Address) -> Result<(), String> {
@@ -213,7 +208,7 @@ fn attack_pay_the_price_into_my_own_account() {
     let err = t.take(a).unwrap_err();
     assert!(err.contains("passed twice"), "{err}");
     // A second account of the taker's, of mint B.
-    let mine = Address::new_unique();
+    let mine = harness::address();
     t.svm.set_account(mine, Account { lamports: 1_000_000_000, data: token_data(&t.mint_b, &t.taker.pubkey(), 0), owner: token(), executable: false, rent_epoch: 0 }).unwrap();
     let mut a = t.take_accounts();
     a[5] = AccountMeta::new(mine, false);
@@ -243,7 +238,7 @@ fn attack_send_the_rent_elsewhere() {
     // The taker passed twice, as taker and "maker": refused either way.
     assert!(err.contains("passed twice") || err.contains("error: NotTheMaker"), "{err}");
     let mut a = t.take_accounts();
-    a[2] = AccountMeta::new(Address::new_unique(), false);
+    a[2] = AccountMeta::new(harness::address(), false);
     let err = t.take(a).unwrap_err();
     // The maker's B account isn't this "maker"'s: the compiler's check
     // refuses it before the program's own NotTheMaker would.
@@ -286,7 +281,7 @@ fn attack_someone_else_cancels() {
 #[test]
 fn attack_make_off_the_escrows_address() {
     let mut t = T::new();
-    let elsewhere = Address::new_unique();
+    let elsewhere = harness::address();
     let err = t.make(elsewhere, ata(&elsewhere, &t.mint_a)).unwrap_err();
     // The compiler's #[seeds("escrow", maker, args.id)] check.
     assert!(err.contains("Custom(2008)"), "{err}");
@@ -305,7 +300,7 @@ fn attack_a_fake_escrow() {
     let real = t.svm.get_account(&t.escrow).unwrap();
     let mut data = real.data.clone();
     data[144..152].copy_from_slice(&1u64.to_le_bytes());
-    let fake = Address::new_unique();
+    let fake = harness::address();
     t.svm.set_account(fake, Account { lamports: real.lamports, data, owner: system(), executable: false, rent_epoch: 0 }).unwrap();
     let mut a = t.take_accounts();
     a[1] = AccountMeta::new(fake, false);
@@ -348,7 +343,7 @@ fn attack_a_token_2022_mint_as_a_token_account() {
     let mut t = T::new();
     // A Token-2022 mint with extensions, naming the maker, passed as the
     // maker's A account.
-    let fake = Address::new_unique();
+    let fake = harness::address();
     t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_mint_with_extensions(&t.maker.pubkey()), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
     t.maker_a = fake;
     let err = t.make(t.escrow, t.vault).unwrap_err();
@@ -386,7 +381,7 @@ fn token_2022_multisig(account_type: u8) -> Vec<u8> {
 #[test]
 fn attack_a_multisig_as_a_mint() {
     let mut t = T::new();
-    let fake = Address::new_unique();
+    let fake = harness::address();
     t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_multisig(1), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
     t.mint_b = fake;
     let err = t.make(t.escrow, t.vault).unwrap_err();
@@ -397,7 +392,7 @@ fn attack_a_multisig_as_a_mint() {
 #[test]
 fn attack_a_multisig_as_a_token_account() {
     let mut t = T::new();
-    let fake = Address::new_unique();
+    let fake = harness::address();
     t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_multisig(2), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
     t.maker_a = fake;
     let err = t.make(t.escrow, t.vault).unwrap_err();

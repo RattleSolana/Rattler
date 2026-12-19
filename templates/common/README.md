@@ -7,6 +7,8 @@ made with [Rattler](https://github.com/RattleSolana/Rattler) from the
 ```console
 rattle build                                  # target/deploy/{{name}}.so
 rattle test                                   # build, then the tests in Solana's VM
+rattle test --ts                              # the TypeScript tests (tests/ts), through the client
+rattle bench --baseline bench.json            # compute units per instruction, against bench.json
 rattle deploy --cluster devnet --keypair ~/.config/solana/id.json
 rattle verify <program-id> --cluster devnet   # deployed bytes == this source?
 rattle client                                 # TypeScript client from the IDL
@@ -18,7 +20,11 @@ rattle client                                 # TypeScript client from the IDL
   (`#[accounts]`, `#[instruction(N)]`, `#[error]`). A program that parses
   its input by hand keeps an `idl.json` instead, which `rattle build`
   checks and copies.
-* `tests/`: tests in litesvm, with mainnet's features.
+* `tests/`: tests in litesvm, with mainnet's features; `tests/ts/`, the
+  same in TypeScript through the generated client.
+* `bench.json`: the compute units each instruction used, which CI
+  (`.github/workflows/ci.yml`) checks with `rattle bench`. Save a new one
+  with `rattle bench --save bench.json` after a change you mean.
 * `target/deploy/{{name}}-keypair.json`: the program's address, made by the
   first build. Keep it (and don't commit it) to upgrade the same program.
 

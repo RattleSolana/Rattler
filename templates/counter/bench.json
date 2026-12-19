@@ -1,0 +1,18 @@
+{
+  "instructions": {
+    "increment": {
+      "calls": 4,
+      "max": 362,
+      "median": 362,
+      "min": 362
+    },
+    "initialize": {
+      "calls": 6,
+      "max": 2554,
+      "median": 2554,
+      "min": 2554
+    }
+  },
+  "program": "{{name}}",
+  "size": 20136
+}
