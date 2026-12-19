@@ -1,4 +1,18 @@
-# Rattler
+<p align="center">
+  <img src="assets/rattler.svg" alt="Rattler: a pixel-art coiled rattlesnake" width="240">
+</p>
+
+<h1 align="center">Rattler</h1>
+
+<p align="center">
+  <strong>Write Solana programs in Rattle: small, cheap, checked by default, and verifiable byte for byte.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/RattleSolana/Rattler/actions/workflows/ci.yml"><img src="https://github.com/RattleSolana/Rattler/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/RattleSolana/Rattle-Svm"><img src="https://img.shields.io/badge/compiler-rattle--svm-d36a45" alt="Compiler: rattle-svm"></a>
+  <img src="https://img.shields.io/badge/network-devnet-d36a45" alt="Network: devnet">
+</p>
 
 The framework for writing Solana programs in
 [Rattle](https://github.com/RattleSolana/Rattle-Svm): a `rattle` command
