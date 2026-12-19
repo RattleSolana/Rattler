@@ -196,7 +196,7 @@ fn creates_a_pool_with_vaults_its_authority_owns() {
     let mut t = T::new();
     t.create().unwrap();
     let p = t.svm.get_account(&t.pool).unwrap();
-    assert_eq!((p.owner, p.data.len()), (t.id, 162));
+    assert_eq!((p.owner, p.data.len()), (t.id, 160));
     assert_eq!(&p.data[..32], t.admin.pubkey().as_ref());
     assert_eq!(&p.data[96..128], t.vault_a.as_ref());
     for v in [t.vault_a, t.vault_b] {

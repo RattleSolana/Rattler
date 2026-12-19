@@ -32,7 +32,7 @@ struct Increment {
 #[instruction(1)]
 fn increment(a: &Increment, amount: u64) -> u64 {
     if !key_eq(a.counter.authority.as_ptr(), a.authority.key.as_ptr()) {
-        return CounterError::WrongAuthority;
+        return CounterError::NotTheAuthority;
     }
     // Checked: adding past u64::MAX aborts the transaction.
     a.counter.count += amount;
@@ -83,7 +83,7 @@ struct Reset {
 #[instruction(2)]
 fn reset(a: &Reset) -> u64 {
     if !key_eq(a.counter.authority.as_ptr(), a.authority.key.as_ptr()) {
-        return CounterError::WrongAuthority;
+        return CounterError::NotTheAuthority;
     }
     a.counter.count = 0;
     0
@@ -116,7 +116,7 @@ fn only_the_authority_resets() {
     let stranger = Keypair::new();
     t.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
     let err = t.send(vec![2], reset(&stranger), &[&stranger]).unwrap_err();
-    assert!(err.contains("error: WrongAuthority"), "{err}");
+    assert!(err.contains("error: NotTheAuthority"), "{err}");
     // The authority can.
     t.send(vec![2], reset(&payer), &[&payer]).unwrap();
     assert_eq!(t.count(&counter.pubkey()), 0);
@@ -133,7 +133,7 @@ test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ```
 
 (Trimmed; 2.8 seconds in all.) A failed check logs the error's name, which
-is what the test looks for: `error: WrongAuthority`.
+is what the test looks for: `error: NotTheAuthority`.
 
 ## 4. The IDL and a client
 
@@ -164,7 +164,7 @@ wrote target/client/hello.ts (3 instructions, 1 account type, 11 errors)
 
 It has `reset(programId, { counter, authority }, {})`, `fetchCounter`, and
 `explainError`, which turns a failed transaction back into
-`WrongAuthority`. See [Clients and the IDL](clients.md).
+`NotTheAuthority`. See [Clients and the IDL](clients.md).
 
 ## 5. Devnet, and proof it's this source
 

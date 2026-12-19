@@ -25,7 +25,7 @@ use rattle::cpi::system_create_account;
 /// The counter account's data.
 #[repr(C)]
 struct Counter {
-    authority: [u8; 32],
+    authority: Pubkey,
     count: u64,
 }
 
@@ -33,7 +33,7 @@ struct Counter {
 #[error]
 enum CounterError {
     /// Only the counter's authority may add to it.
-    WrongAuthority,
+    NotTheAuthority,
 }
 
 #[accounts]
@@ -79,7 +79,7 @@ struct Increment {
 #[instruction(1)]
 fn increment(a: &Increment, amount: u64) -> u64 {
     if !key_eq(a.counter.authority.as_ptr(), a.authority.key.as_ptr()) {
-        return CounterError::WrongAuthority;
+        return CounterError::NotTheAuthority;
     }
     // Checked: adding past u64::MAX aborts the transaction.
     a.counter.count += amount;

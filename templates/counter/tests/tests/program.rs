@@ -87,7 +87,7 @@ fn only_the_authority_adds() {
     t.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
     let err = t.increment(&counter.pubkey(), &stranger, 1).unwrap_err();
     assert!(err.contains("Custom(6000)"), "{err}");
-    assert!(err.contains("error: WrongAuthority"), "{err}");
+    assert!(err.contains("error: NotTheAuthority"), "{err}");
     assert_eq!(t.count(&counter.pubkey()), 0);
 }
 

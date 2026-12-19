@@ -7,10 +7,11 @@
 //! it was opened with, which keep it rent-exempt.
 //!
 //! The accounts and instructions are declared: the compiler checks
-//! signers, writability, ownership, the clock's address and the data's
-//! length, writes the dispatch, and lists everything in the IDL
-//! (`rattle idl`). The program checks the rest: the vault's address and
-//! owner, and the time.
+//! signers, writability, ownership, the clock's address, the data's length
+//! and the vault's address (its seeds, so only the owner's own vault
+//! passes), writes the dispatch, and lists everything in the IDL
+//! (`rattle idl`), from which a client derives the vault's address. The
+//! program checks the rest: the time, and what the vault keeps.
 
 use sol::*;
 
@@ -22,7 +23,7 @@ use rattle::sysvar;
 
 #[repr(C)]
 struct Vault {
-    owner: [u8; 32],
+    owner: Pubkey,
     /// Unix time, in seconds, from which the owner may withdraw.
     unlock_at: u64,
     bump: u8,
@@ -31,10 +32,6 @@ struct Vault {
 /// The vault's errors: codes from 6000, names in the IDL and the log.
 #[error]
 enum VaultError {
-    /// The vault isn't at its program address, ("vault", owner).
-    NotTheVault,
-    /// Only the vault's owner may withdraw.
-    NotTheOwner,
     /// The vault hasn't reached its unlock time.
     StillLocked,
     /// The withdrawal would take the lamports the vault was opened with.
@@ -46,6 +43,7 @@ struct Open {
     #[signer]
     #[writable]
     owner: Account,
+    #[seeds("vault", owner)]
     #[writable]
     vault: Account,
     #[address("11111111111111111111111111111111")]
@@ -58,12 +56,11 @@ fn open(a: &Open, unlock_at: u64) -> u64 {
     let owner = adopt(a.owner as u64);
     let vault = adopt(a.vault as u64);
     let system = adopt(a.system_program as u64);
+    // The vault signs for its own creation: its seeds and the bump the
+    // compiler found.
     pda::seed(0, "vault".as_ptr(), 5);
     pda::seed(1, key(owner), 32);
-    if !pda::is(vault, 2, a.program_id) {
-        return VaultError::NotTheVault;
-    }
-    let bump = load_u8(pda::BUMP);
+    pda::with_bump(2, a.vault_bump as u8);
     // Fails if the vault exists: one per owner.
     let status = system_create_account(owner, vault, system, rent_exempt(Vault::SIZE), Vault::SIZE, a.program_id, 3);
     if status != 0 {
@@ -72,7 +69,7 @@ fn open(a: &Open, unlock_at: u64) -> u64 {
     let v = Vault::at(data(vault));
     memcpy(v.owner.as_ptr(), key(owner), 32);
     v.unlock_at = unlock_at;
-    v.bump = bump;
+    v.bump = a.vault_bump as u8;
     0
 }
 
@@ -102,6 +99,8 @@ struct Withdraw {
     #[signer]
     #[writable]
     owner: Account,
+    // Only the signer's own vault is at these seeds.
+    #[seeds("vault", owner)]
     #[writable]
     vault: Account<Vault>,
     #[address("SysvarC1ock11111111111111111111111111111111")]
@@ -114,9 +113,6 @@ struct Withdraw {
 fn withdraw(a: &Withdraw, lamports: u64) -> u64 {
     let vault = adopt(a.vault_info as u64);
     let owner = adopt(a.owner as u64);
-    if !key_eq(a.vault.owner.as_ptr(), a.owner.key.as_ptr()) {
-        return VaultError::NotTheOwner;
-    }
     if sysvar::unix_timestamp(adopt(a.clock as u64)) < a.vault.unlock_at {
         return VaultError::StillLocked;
     }

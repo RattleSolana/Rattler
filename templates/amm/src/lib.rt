@@ -12,8 +12,9 @@
 //!
 //! The accounts and instructions are declared: the compiler checks
 //! signers, writability, the program accounts' addresses, the pool's owner
-//! and size, writes the dispatch, and lists everything in the IDL
-//! (`rattle idl`). The program checks the rest: program addresses, the
+//! and size, the mints, and the program addresses (their seeds), writes
+//! the dispatch, and lists everything in the IDL (`rattle idl`), from
+//! which a client derives the addresses. The program checks the rest: the
 //! admin, the vaults, and the price.
 
 use sol::*;
@@ -27,13 +28,11 @@ use rattle::token::*;
 
 #[repr(C)]
 struct Pool {
-    admin: [u8; 32],
-    mint_a: [u8; 32],
-    mint_b: [u8; 32],
-    vault_a: [u8; 32],
-    vault_b: [u8; 32],
-    bump: u8,
-    authority_bump: u8,
+    admin: Pubkey,
+    mint_a: Pubkey,
+    mint_b: Pubkey,
+    vault_a: Pubkey,
+    vault_b: Pubkey,
 }
 
 /// The swap fee, in basis points.
@@ -42,14 +41,10 @@ const FEE_BPS: u64 = 30;
 /// The pool's errors: codes from 6000, names in the IDL and the log.
 #[error]
 enum AmmError {
-    /// An account isn't at its program address.
-    NotAtItsAddress,
     /// Only the pool's admin may add or remove liquidity.
     NotTheAdmin,
     /// A vault isn't the pool's (or the swap's direction doesn't match).
     WrongVault,
-    /// A mint isn't an initialized SPL Token mint.
-    NotAMint,
     /// The pool holds none of one of its tokens.
     NoLiquidity,
     /// The swap would give less than `min_out`.
@@ -61,10 +56,16 @@ struct Create {
     #[signer]
     #[writable]
     admin: Account,
+    // One pool per pair of mints, in this order.
+    #[seeds("pool", mint_a, mint_b)]
     #[writable]
     pool: Account,
+    // The pool's authority: a program address only this program signs for.
+    #[seeds("authority", pool)]
     authority: Account,
+    #[mint]
     mint_a: Account,
+    #[mint]
     mint_b: Account,
     #[writable]
     vault_a: Account,
@@ -92,24 +93,12 @@ fn create(a: &Create) -> u64 {
     let token = adopt(a.token_program as u64);
     let ata = adopt(a.associated_token_program as u64);
     let program = a.program_id;
-    if !is_mint(mint_a) || !is_mint(mint_b) {
-        return AmmError::NotAMint;
-    }
-    pda::seed(0, "authority".as_ptr(), 9);
-    pda::seed(1, key(pool), 32);
-    if !pda::is(authority, 2, program) {
-        return AmmError::NotAtItsAddress;
-    }
-    let authority_bump = load_u8(pda::BUMP);
-    // Creating the pool fails if it exists: one pool per pair of mints, in
-    // this order.
+    // Creating the pool fails if it exists. The pool signs for it: its
+    // seeds and the bump the compiler found.
     pda::seed(0, "pool".as_ptr(), 4);
     pda::seed(1, key(mint_a), 32);
     pda::seed(2, key(mint_b), 32);
-    if !pda::is(pool, 3, program) {
-        return AmmError::NotAtItsAddress;
-    }
-    let bump = load_u8(pda::BUMP);
+    pda::with_bump(3, a.pool_bump as u8);
     let status = system_create_account(admin, pool, system, rent_exempt(Pool::SIZE), Pool::SIZE, program, 4);
     if status != 0 {
         return status;
@@ -129,17 +118,15 @@ fn create(a: &Create) -> u64 {
     memcpy(p.mint_b.as_ptr(), key(mint_b), 32);
     memcpy(p.vault_a.as_ptr(), key(vault_a), 32);
     memcpy(p.vault_b.as_ptr(), key(vault_b), 32);
-    p.bump = bump;
-    p.authority_bump = authority_bump;
     0
 }
 
-/// Checks `authority` is the pool's, then leaves its seeds (with the bump:
-/// 3 of them) ready to sign.
-fn authority_signs(p: &Pool, pool_key: u64, authority: &Account, program: u64) -> bool {
+/// Sets the pool authority's seeds and `bump` (3 of them), ready to sign;
+/// the compiler checked its address against `#[seeds]`.
+fn authority_signs(pool_key: u64, bump: u64) {
     pda::seed(0, "authority".as_ptr(), 9);
     pda::seed(1, pool_key, 32);
-    pda::is_with_bump(authority, 2, p.authority_bump, program)
+    pda::with_bump(2, bump as u8);
 }
 
 /// Whether `vault_a` and `vault_b` are the pool's.
@@ -193,6 +180,7 @@ struct Withdraw {
     #[signer]
     admin: Account,
     pool: Account<Pool>,
+    #[seeds("authority", pool)]
     authority: Account,
     #[writable]
     vault_a: Account,
@@ -223,9 +211,7 @@ fn withdraw(a: &Withdraw, amount_a: u64, amount_b: u64) -> u64 {
     if !are_the_vaults(p, vault_a, vault_b) {
         return AmmError::WrongVault;
     }
-    if !authority_signs(p, a.pool_info.key.as_ptr(), authority, a.program_id) {
-        return AmmError::NotAtItsAddress;
-    }
+    authority_signs(a.pool_info.key.as_ptr(), a.authority_bump);
     let status = token_transfer(vault_a, to_a, authority, token, amount_a, 3);
     if status != 0 {
         return status;
@@ -246,6 +232,7 @@ struct Swap {
     #[signer]
     user: Account,
     pool: Account<Pool>,
+    #[seeds("authority", pool)]
     authority: Account,
     #[writable]
     user_in: Account,
@@ -280,9 +267,7 @@ fn swap(a: &Swap, amount_in: u64, min_out: u64, a_to_b: bool) -> u64 {
     if !key_eq(key(vault_in), want_in) || !key_eq(key(vault_out), want_out) {
         return AmmError::WrongVault;
     }
-    if !authority_signs(p, a.pool_info.key.as_ptr(), authority, a.program_id) {
-        return AmmError::NotAtItsAddress;
-    }
+    authority_signs(a.pool_info.key.as_ptr(), a.authority_bump);
     let reserve_in = token_account(vault_in).amount;
     let reserve_out = token_account(vault_out).amount;
     if reserve_in == 0 || reserve_out == 0 {

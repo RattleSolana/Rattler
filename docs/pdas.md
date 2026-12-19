@@ -5,6 +5,38 @@ private key: only that program can sign for it, in a call it makes. They
 hold a program's state (one config, one pool per pair of mints) and its
 funds (a vault's authority).
 
+## Declared
+
+With declared accounts, the compiler checks the address and finds its
+bump:
+
+```rust
+#[accounts]
+struct Open {
+    #[signer] #[writable] owner: Account,
+    #[seeds("vault", owner)] #[writable] vault: Account,
+    #[address("11111111111111111111111111111111")] system_program: Account,
+}
+```
+
+A seed is a string or another of the instruction's accounts (its key). The
+bump is `a.vault_bump`. To sign with the address, set the same seeds and
+the bump, then pass their count:
+
+```rust
+pda::seed(0, "vault".as_ptr(), 5);
+pda::seed(1, key(owner), 32);
+pda::with_bump(2, a.vault_bump as u8);
+system_create_account(owner, vault, system, rent_exempt(Vault::SIZE), Vault::SIZE, a.program_id, 3);
+```
+
+The IDL lists the seeds, and the generated client derives the address
+(`findVaultAddress`), filling it in when you leave it out. Seeds from
+instruction arguments can't be declared yet: check those by hand, as the
+escrow template does.
+
+## By hand
+
 `rattle::pda` keeps up to eight seeds in a table in the heap:
 
 ```rust

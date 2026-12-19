@@ -77,12 +77,24 @@ fn increment(a: &Increment, amount: u64) -> u64 {
 
 The compiler generates the entry point: it dispatches on the first byte of
 the instruction data, checks the data's length, loads the accounts, refuses
-duplicates, checks each attribute (`#[signer]`, `#[writable]`,
-`#[owner(..)]`, `#[address(..)]`, `#[discriminator(..)]`), and decodes the
-arguments. A failed check returns its own code (2000 and up) and logs which
-account failed. `rattle build` then writes the IDL from the declarations.
-The counter template is written this way; the language reference
-(Rattle-Svm's docs/LANGUAGE.md) has the details.
+duplicates, checks each attribute, and decodes the arguments:
+
+| Attribute | Checks |
+|---|---|
+| `#[signer]`, `#[writable]` | the account signed; it was passed writable |
+| `#[owner(program)]`, `#[owner("..")]` | who owns it (`Account<T>` defaults to this program) |
+| `#[address("..")]` | it is that address |
+| `#[seeds("vault", user)]` | it is this program's address for these seeds (strings, or other accounts' keys); its bump is `a.vault_bump` |
+| `#[mint]` | it is an SPL token mint |
+| `#[token(mint = m, authority = u)]` | it is a token account, of mint `m`, owned by `u` (each optional) |
+| `#[discriminator(N)]` | its data starts with `N` |
+
+A failed check returns its own code (2000 and up) and logs which account
+failed and why. `rattle build` then writes the IDL from the declarations,
+seeds included, so clients derive the addresses. Every template is written
+this way; the language reference (Rattle-Svm's docs/LANGUAGE.md) has the
+details. A field typed `Pubkey` (32 bytes) is an address to the IDL, so
+clients read it as a `PublicKey`.
 
 To use the standard library's calls from a handler, give it the accounts
 with `adopt`:

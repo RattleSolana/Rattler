@@ -8,9 +8,10 @@
 //!
 //! The accounts and instructions are declared: the compiler checks
 //! signers, writability, the program accounts' addresses, the config's
-//! owner and size, writes the dispatch, and lists everything in the IDL
-//! (`rattle idl`). The program checks the rest: program addresses, the
-//! admin, and token accounts.
+//! owner and size, the program addresses (their seeds) and the token
+//! accounts, writes the dispatch, and lists everything in the IDL
+//! (`rattle idl`), from which a client derives the addresses. The program
+//! checks the one thing left: that the signer is the admin.
 
 use sol::*;
 
@@ -22,20 +23,14 @@ use rattle::token::*;
 
 #[repr(C)]
 struct Config {
-    admin: [u8; 32],
-    mint_bump: u8,
-    authority_bump: u8,
+    admin: Pubkey,
 }
 
 /// The token's errors: codes from 6000, names in the IDL and the log.
 #[error]
 enum TokenError {
-    /// An account isn't at its program address.
-    NotAtItsAddress,
     /// Only the admin may mint.
     NotTheAdmin,
-    /// An account isn't an SPL Token account.
-    NotATokenAccount,
 }
 
 #[accounts]
@@ -43,10 +38,14 @@ struct Create {
     #[signer]
     #[writable]
     admin: Account,
+    #[seeds("config")]
     #[writable]
     config: Account,
+    #[seeds("mint")]
     #[writable]
     mint: Account,
+    /// The mint authority: a program address only this program signs for.
+    #[seeds("authority")]
     authority: Account,
     #[address("11111111111111111111111111111111")]
     system_program: Account,
@@ -64,18 +63,9 @@ fn create(a: &Create, decimals: u8) -> u64 {
     let authority = adopt(a.authority as u64);
     let system = adopt(a.system_program as u64);
     let token = adopt(a.token_program as u64);
-    // The mint authority: a program address only this program signs for.
-    pda::seed(0, "authority".as_ptr(), 9);
-    if !pda::is(authority, 1, a.program_id) {
-        return TokenError::NotAtItsAddress;
-    }
-    let authority_bump = load_u8(pda::BUMP);
-    // The mint.
+    // The mint signs for its own creation: its seed and bump.
     pda::seed(0, "mint".as_ptr(), 4);
-    if !pda::is(mint_acc, 1, a.program_id) {
-        return TokenError::NotAtItsAddress;
-    }
-    let mint_bump = load_u8(pda::BUMP);
+    pda::with_bump(1, a.mint_bump as u8);
     let status = system_create_account(admin, mint_acc, system, rent_exempt(MINT_SIZE), MINT_SIZE, token_program_id(), 2);
     if status != 0 {
         return status;
@@ -86,17 +76,13 @@ fn create(a: &Create, decimals: u8) -> u64 {
     }
     // The config; creating it fails if it exists, so this runs once.
     pda::seed(0, "config".as_ptr(), 6);
-    if !pda::is(config, 1, a.program_id) {
-        return TokenError::NotAtItsAddress;
-    }
+    pda::with_bump(1, a.config_bump as u8);
     let status = system_create_account(admin, config, system, rent_exempt(Config::SIZE), Config::SIZE, a.program_id, 2);
     if status != 0 {
         return status;
     }
     let c = Config::at(data(config));
     memcpy(c.admin.as_ptr(), key(admin), 32);
-    c.mint_bump = mint_bump;
-    c.authority_bump = authority_bump;
     0
 }
 
@@ -108,6 +94,8 @@ struct Open {
     #[writable]
     token_account: Account,
     owner: Account,
+    #[seeds("mint")]
+    #[mint]
     mint: Account,
     #[address("11111111111111111111111111111111")]
     system_program: Account,
@@ -135,12 +123,18 @@ fn open(a: &Open) -> u64 {
 struct MintTo {
     #[signer]
     admin: Account,
-    // Account<Config>: owned by this program, with a Config's worth of data.
+    // Account<Config>: owned by this program, with a Config's worth of
+    // data, and at its address.
+    #[seeds("config")]
     config: Account<Config>,
+    #[seeds("mint")]
+    #[mint]
     #[writable]
     mint: Account,
+    #[token(mint = mint)]
     #[writable]
     destination: Account,
+    #[seeds("authority")]
     authority: Account,
     #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
     token_program: Account,
@@ -153,26 +147,21 @@ fn mint(a: &MintTo, amount: u64) -> u64 {
     let destination = adopt(a.destination as u64);
     let authority = adopt(a.authority as u64);
     let token = adopt(a.token_program as u64);
-    let c = a.config;
-    if !key_eq(c.admin.as_ptr(), a.admin.key.as_ptr()) {
+    if !key_eq(a.config.admin.as_ptr(), a.admin.key.as_ptr()) {
         return TokenError::NotTheAdmin;
     }
-    pda::seed(0, "mint".as_ptr(), 4);
-    if !pda::is_with_bump(mint_acc, 1, c.mint_bump, a.program_id) {
-        return TokenError::NotAtItsAddress;
-    }
-    // Seeds 0..2 ("authority" and its bump) sign the mint.
+    // The authority signs the mint: its seed and bump.
     pda::seed(0, "authority".as_ptr(), 9);
-    if !pda::is_with_bump(authority, 1, c.authority_bump, a.program_id) {
-        return TokenError::NotAtItsAddress;
-    }
+    pda::with_bump(1, a.authority_bump as u8);
     token_mint_to(mint_acc, destination, authority, token, amount, 2)
 }
 
 #[accounts]
 struct Transfer {
+    #[token(authority = owner)]
     #[writable]
     source: Account,
+    #[token]
     #[writable]
     destination: Account,
     #[signer]
@@ -188,8 +177,5 @@ fn transfer(a: &Transfer, amount: u64) -> u64 {
     let destination = adopt(a.destination as u64);
     let owner = adopt(a.owner as u64);
     let token = adopt(a.token_program as u64);
-    if !is_token_account(source) || !is_token_account(destination) {
-        return TokenError::NotATokenAccount;
-    }
     token_transfer(source, destination, owner, token, amount, 0)
 }

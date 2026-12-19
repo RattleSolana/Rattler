@@ -218,7 +218,8 @@ fn attack_pay_the_price_into_my_own_account() {
     let mut a = t.take_accounts();
     a[5] = AccountMeta::new(mine, false);
     let err = t.take(a).unwrap_err();
-    assert!(err.contains("error: NotTheMakersAccount"), "{err}");
+    // The compiler's #[token(authority = maker)] check.
+    assert!(err.contains("Custom(2010)") && err.contains("maker_b"), "{err}");
     assert!(t.untouched());
 }
 
@@ -229,7 +230,7 @@ fn attack_pay_in_the_wrong_mint() {
     let mut a = t.take_accounts();
     a[5] = AccountMeta::new(t.maker_a, false);
     let err = t.take(a).unwrap_err();
-    assert!(err.contains("error: NotTheMakersAccount"), "{err}");
+    assert!(err.contains("error: NotMintB"), "{err}");
     assert!(t.untouched());
 }
 
@@ -244,7 +245,9 @@ fn attack_send_the_rent_elsewhere() {
     let mut a = t.take_accounts();
     a[2] = AccountMeta::new(Address::new_unique(), false);
     let err = t.take(a).unwrap_err();
-    assert!(err.contains("error: NotTheMaker"), "{err}");
+    // The maker's B account isn't this "maker"'s: the compiler's check
+    // refuses it before the program's own NotTheMaker would.
+    assert!(err.contains("Custom(2010)") || err.contains("error: NotTheMaker"), "{err}");
     assert!(t.untouched());
 }
 

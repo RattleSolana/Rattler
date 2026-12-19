@@ -121,7 +121,8 @@ fn attack_someone_else_withdraws() {
     let thief = Keypair::new();
     t.svm.airdrop(&thief.pubkey(), 1_000_000_000).unwrap();
     let err = t.withdraw(&thief, t.vault, 1_000_000_000, clock()).unwrap_err();
-    assert!(err.contains("error: NotTheOwner"), "{err}");
+    // Someone else's vault isn't at the thief's seeds: the compiler's check.
+    assert!(err.contains("Custom(2008)"), "{err}");
 }
 
 #[test]
@@ -162,9 +163,8 @@ fn attack_empty_the_vault_below_rent() {
     let err = t.withdraw(&o, t.vault, all, clock()).unwrap_err();
     assert!(err.contains("error: WouldEmptyVault"), "{err}");
     // Everything above what the vault was opened with is fine: the
-    // standard library's `rent_exempt(48)`, at least the rent-exempt minimum.
-    let keep = (128 + 48) * 6960;
-    assert!(keep >= t.svm.minimum_balance_for_rent_exemption(48));
+    // rent-exempt minimum.
+    let keep = t.svm.minimum_balance_for_rent_exemption(48);
     t.withdraw(&o, t.vault, all - keep, clock()).unwrap();
     assert_eq!(t.lamports(&t.vault), keep);
 }
@@ -177,7 +177,7 @@ fn attack_open_a_vault_off_its_address() {
     let mut accounts = t.open_accounts(elsewhere.pubkey());
     accounts[1].is_signer = true;
     let err = t.send(ix_data(0, 0), accounts, &[&o, &elsewhere]).unwrap_err();
-    assert!(err.contains("error: NotTheVault"), "{err}");
+    assert!(err.contains("Custom(2008)"), "{err}");
     // And the real vault can't be opened again, with an earlier unlock time.
     let accounts = t.open_accounts(t.vault);
     assert!(t.send(ix_data(0, 0), accounts, &[&o]).is_err());

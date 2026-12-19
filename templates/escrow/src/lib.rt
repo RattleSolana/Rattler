@@ -10,9 +10,11 @@
 //!
 //! The accounts and instructions are declared: the compiler checks
 //! signers, writability, the program accounts' addresses, the escrow's
-//! owner and size, writes the dispatch, and lists everything in the IDL
-//! (`rattle idl`). The program checks the rest: the escrow's address, the
-//! maker, the vault, and that the maker is paid into their own account.
+//! owner and size, the mints, and the token accounts' owners, writes the
+//! dispatch, and lists everything in the IDL (`rattle idl`). The program
+//! checks the rest: the escrow's address (its seeds include the id, an
+//! argument, which declared seeds can't name yet), the maker, the vault,
+//! and that the maker is paid in mint B.
 
 use sol::*;
 
@@ -25,10 +27,10 @@ use rattle::USER_HEAP;
 
 #[repr(C)]
 struct Escrow {
-    maker: [u8; 32],
-    mint_a: [u8; 32],
-    mint_b: [u8; 32],
-    vault: [u8; 32],
+    maker: Pubkey,
+    mint_a: Pubkey,
+    mint_b: Pubkey,
+    vault: Pubkey,
     id: u64,
     /// The B tokens the maker asks for.
     want: u64,
@@ -40,16 +42,14 @@ struct Escrow {
 enum EscrowError {
     /// The escrow isn't at its program address, ("escrow", maker, id).
     NotTheEscrow,
-    /// A mint isn't an initialized SPL Token mint.
-    NotAMint,
     /// The offer and the price must both be more than zero.
     ZeroAmount,
     /// The account passed as the maker isn't the escrow's maker.
     NotTheMaker,
     /// The account passed as the vault isn't the escrow's vault.
     NotTheVault,
-    /// The account to pay the maker isn't the maker's, of mint B.
-    NotTheMakersAccount,
+    /// The account to pay the maker in isn't of mint B.
+    NotMintB,
 }
 
 /// Sets the escrow's seeds, ("escrow", maker, id), with the id's 8 bytes at
@@ -69,9 +69,12 @@ struct Make {
     maker: Account,
     #[writable]
     escrow: Account,
+    #[mint]
     mint_a: Account,
+    #[mint]
     mint_b: Account,
     /// The maker's token account of mint A, to fill the vault from.
+    #[token(mint = mint_a, authority = maker)]
     #[writable]
     maker_a: Account,
     #[writable]
@@ -99,9 +102,6 @@ fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
     let ata = adopt(a.associated_token_program as u64);
     if offer == 0 || want == 0 {
         return EscrowError::ZeroAmount;
-    }
-    if !is_mint(mint_a) || !is_mint(mint_b) {
-        return EscrowError::NotAMint;
     }
     escrow_seeds(key(maker), id);
     if !pda::is(escrow, 3, a.program_id) {
@@ -173,7 +173,9 @@ struct Take {
     /// The taker's token account of mint B, to pay from.
     #[writable]
     taker_b: Account,
-    /// The maker's token account of mint B, to be paid into.
+    /// The maker's token account of mint B, to be paid into. Without the
+    /// authority check, a taker could "pay" into an account of their own.
+    #[token(authority = maker)]
     #[writable]
     maker_b: Account,
     #[writable]
@@ -200,9 +202,8 @@ fn take(a: &Take) -> u64 {
     if !key_eq(e.vault.as_ptr(), key(vault)) {
         return EscrowError::NotTheVault;
     }
-    // Without this, a taker could "pay" into an account of their own.
-    if !is_token_account_of(maker_b, e.mint_b.as_ptr(), e.maker.as_ptr()) {
-        return EscrowError::NotTheMakersAccount;
+    if !key_eq(token_account(maker_b).mint.as_ptr(), e.mint_b.as_ptr()) {
+        return EscrowError::NotMintB;
     }
     let status = token_transfer(taker_b, maker_b, taker, token, e.want, 0);
     if status != 0 {
