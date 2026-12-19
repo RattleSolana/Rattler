@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-19)
+
+On rattlec 0.4.0 (f8f0eee).
 
 ### Added
 

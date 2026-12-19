@@ -30,7 +30,7 @@ Editor support for Rattle (`.rt`), the language of
   `.rt` files are formatted on save (`editor.formatOnSave` for
   `[rattle]`; set it to `false` to stop).
 
-The `rattle` tool (0.2.0 or later for the language server and
+The `rattle` tool (0.3.0 or later for the language server and
 formatting) must be on your PATH, or set `rattle.path` to it.
 
 ## Installing
@@ -41,7 +41,7 @@ The extension is not on a marketplace. Each
 VSIX...**, or:
 
 ```sh
-code --install-extension rattle-0.2.0.vsix
+code --install-extension rattle-0.3.0.vsix
 ```
 
 ## Developing

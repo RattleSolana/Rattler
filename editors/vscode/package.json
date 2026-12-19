@@ -2,7 +2,7 @@
   "name": "rattle",
   "displayName": "Rattle",
   "description": "Rattle (.rt) for Solana programs: highlighting, snippets, diagnostics as you type, hover, go to definition, formatting, and `rattle build` errors as problems",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "rattlesolana",
   "license": "Apache-2.0",
   "repository": {
