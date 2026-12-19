@@ -418,3 +418,14 @@ fn sysvars_read_from_their_accounts() {
     let err = t.run(&[17, 200], vec![AccountMeta::new_readonly(rent, false), AccountMeta::new_readonly(clock, false)], &[]).unwrap_err();
     assert!(err.contains("Custom(108)"), "{err}");
 }
+
+/// `rent_exempt` is the runtime's minimum, at several sizes.
+#[test]
+fn rent_exempt_is_the_runtimes_minimum() {
+    for space in [0u64, 1, 48, 165, 10_000] {
+        let mut t = T::new();
+        let logs = t.run(&[18, space], vec![], &[]).unwrap();
+        let want = logged([t.svm.minimum_balance_for_rent_exemption(space as usize), 0, 0, 0, 0]);
+        assert!(has(&logs, &want), "{space}: {want}\n{logs:#?}");
+    }
+}

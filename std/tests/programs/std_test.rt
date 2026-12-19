@@ -168,6 +168,11 @@ fn entrypoint(input: u64) -> u64 {
         log_u64(sysvar::clock_slot(clock), sysvar::epoch(clock), sysvar::unix_timestamp(clock), sysvar::minimum_balance(rent, word(data, 1)), slot());
         return 0;
     }
+    if tag == 18 {
+        // rent_exempt(word 1)
+        log_u64(rent_exempt(word(data, 1)), 0, 0, 0, 0);
+        return 0;
+    }
     if tag == 14 {
         // [a w (this program's), b w]: move word 1 lamports directly
         move_lamports(account(input, 0), account(input, 1), word(data, 1));

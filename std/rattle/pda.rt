@@ -9,6 +9,10 @@
 //   seed(1, key(user), 32);
 //   if !is(vault, 2, program_id(input)) { return WRONG_ADDRESS; }
 //   // seeds 0..3 now sign for `vault` in a cpi call: n_seeds = 3
+//
+// For an account declared with `#[seeds("vault", user)]`, the compiler has
+// checked its address and found its bump; to sign with it, set the same
+// seeds and `with_bump(2, a.vault_bump)`.
 // ---------------------------------------------------------------------------
 
 use sol::*;
@@ -63,4 +67,13 @@ pub fn is_with_bump(a: &Account, n_seeds: u64, bump: u8, program: u64) -> bool {
         return false;
     }
     key_eq(a.key.as_ptr(), ADDRESS)
+}
+
+/// Appends `bump` as seed n_seeds, without deriving anything: for an
+/// account the compiler already checked against its `#[seeds(..)]`, whose
+/// bump is `name_bump`. Seeds 0..n_seeds + 1 then sign a call. Set seeds
+/// 0..n_seeds first, the same as the declaration's.
+pub fn with_bump(n_seeds: u64, bump: u8) {
+    store_u8(BUMP, bump);
+    seed(n_seeds, BUMP, 1);
 }

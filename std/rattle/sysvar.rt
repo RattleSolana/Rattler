@@ -57,8 +57,9 @@ pub fn unix_timestamp(clock: &Account) -> u64 {
 // burn_percent u8.
 
 /// The lamports an account of `space` bytes needs to be rent-exempt, by the
-/// rent sysvar `rent`: (128 + space) * lamports_per_byte_year * threshold.
-/// The threshold is an f64 in the sysvar (2.0 on every cluster today); a
+/// rent sysvar account `rent` (`accounts::rent_exempt` gives the same with
+/// no account): (128 + space) * lamports_per_byte_year * threshold.
+/// The threshold is an f64 in the sysvar (a whole number on clusters today); a
 /// whole-number threshold is read exactly, and any other stops the program
 /// rather than guess.
 pub fn minimum_balance(rent: &Account, space: u64) -> u64 {
