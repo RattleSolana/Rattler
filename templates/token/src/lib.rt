@@ -11,7 +11,9 @@
 //! owner and size, the program addresses (their seeds) and the token
 //! accounts, writes the dispatch, and lists everything in the IDL
 //! (`rattle idl`), from which a client derives the addresses. The program
-//! checks the one thing left: that the signer is the admin.
+//! checks the rest: that the signer is the admin, and that whoever creates
+//! the token (and becomes its admin) is the program's upgrade authority,
+//! so no one can create it first between the deploy and the deployer.
 
 use sol::*;
 
@@ -31,6 +33,9 @@ struct Config {
 enum TokenError {
     /// Only the admin may mint.
     NotTheAdmin,
+    /// Only the program's upgrade authority may create the token (and
+    /// become its admin).
+    NotTheUpgradeAuthority,
 }
 
 #[accounts]
@@ -55,13 +60,44 @@ struct Create {
     system_program: Account,
     #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
     token_program: Account,
+    /// This program, and its program-data account: they name the upgrade
+    /// authority, who alone may create the token. Otherwise anyone could
+    /// call `create` between the deploy and the deployer's own call, and
+    /// be the admin.
+    #[owner("BPFLoaderUpgradeab1e11111111111111111111111")]
+    program: Account,
+    #[owner("BPFLoaderUpgradeab1e11111111111111111111111")]
+    program_data: Account,
+}
+
+/// Whether `who` is the upgrade authority of the program `program`
+/// (whose key must be `program_id`), as its program-data account says.
+/// Both accounts must be the upgradeable loader's (checked as they load).
+fn is_upgrade_authority(program: &Account, program_data: &Account, program_id: u64, who: u64) -> bool {
+    // The program: tag 2 (u32), then its program-data account's address.
+    if !key_eq(key(program), program_id) || program.data_len < 36 || load_u32(data(program)) != 2 {
+        return false;
+    }
+    if !key_eq(data(program) + 4, key(program_data)) {
+        return false;
+    }
+    // The program data: tag 3, the slot (u64), then Option<authority>.
+    if program_data.data_len < 45 || load_u32(data(program_data)) != 3 || load_u8(data(program_data) + 12) != 1 {
+        return false;
+    }
+    key_eq(data(program_data) + 13, who)
 }
 
 /// Creates the config, recording the admin, and the mint, with `decimals`,
-/// the program's authority, and no freeze authority. Runs once.
+/// the program's authority, and no freeze authority. Runs once, and only
+/// for the program's upgrade authority, who becomes the admin: create the
+/// token before making the program immutable.
 #[instruction(0)]
 fn create(a: &mut Create, decimals: u8) -> u64 {
     let admin = adopt(a.admin as u64);
+    if !is_upgrade_authority(adopt(a.program as u64), adopt(a.program_data as u64), a.program_id, key(admin)) {
+        return TokenError::NotTheUpgradeAuthority;
+    }
     let mint_acc = adopt(a.mint as u64);
     let authority = adopt(a.authority as u64);
     let system = adopt(a.system_program as u64);

@@ -40,6 +40,8 @@ impl T {
         harness::add_program(&mut svm, id);
         let admin = harness::keypair();
         svm.airdrop(&admin.pubkey(), 10_000_000_000).unwrap();
+        // The admin deployed the program: its upgrade authority.
+        harness::set_upgrade_authority(&mut svm, &id, Some(&admin.pubkey()));
         let pda = |seed: &[u8]| Address::find_program_address(&[seed], &id).0;
         T { config: pda(b"config"), mint: pda(b"mint"), authority: pda(b"authority"), svm, id, admin }
     }
@@ -60,6 +62,8 @@ impl T {
             AccountMeta::new_readonly(self.authority, false),
             AccountMeta::new_readonly(system(), false),
             AccountMeta::new_readonly(token(), false),
+            AccountMeta::new_readonly(self.id, false),
+            AccountMeta::new_readonly(harness::program_data(&self.id), false),
         ];
         self.send(vec![0, 6], accounts, &[&admin])
     }
@@ -256,4 +260,54 @@ fn attack_prefund_the_config_and_mint_addresses() {
     let holder = t.open(&admin.pubkey());
     t.mint_to(&admin, &holder, 5).unwrap();
     assert_eq!(t.balance(&holder), 5);
+}
+
+/// `create` makes its caller the admin, once. Anyone watching could call
+/// it between the deploy and the deployer's own `create`, and own the
+/// token. Only the program's upgrade authority may now.
+#[test]
+fn attack_create_before_the_deployer() {
+    let mut t = T::new();
+    let deployer = t.admin.insecure_clone();
+    t.admin = harness::keypair();
+    t.svm.airdrop(&t.admin.pubkey(), 10_000_000_000).unwrap();
+    let err = t.create().unwrap_err();
+    assert!(err.contains("Custom(6001)"), "{err}");
+    t.admin = deployer;
+    t.create().unwrap();
+}
+
+/// The stranger deploys a program of their own, whose upgrade authority
+/// they are, and passes its program-data account with this program.
+#[test]
+fn attack_create_with_another_programs_program_data() {
+    let mut t = T::new();
+    let stranger = harness::keypair();
+    t.svm.airdrop(&stranger.pubkey(), 10_000_000_000).unwrap();
+    let theirs = harness::address();
+    harness::add_program(&mut t.svm, theirs);
+    harness::set_upgrade_authority(&mut t.svm, &theirs, Some(&stranger.pubkey()));
+    let accounts = vec![
+        AccountMeta::new(stranger.pubkey(), true),
+        AccountMeta::new(t.config, false),
+        AccountMeta::new(t.mint, false),
+        AccountMeta::new_readonly(t.authority, false),
+        AccountMeta::new_readonly(system(), false),
+        AccountMeta::new_readonly(token(), false),
+        AccountMeta::new_readonly(t.id, false),
+        AccountMeta::new_readonly(harness::program_data(&theirs), false),
+    ];
+    let err = t.send(vec![0, 6], accounts, &[&stranger]).unwrap_err();
+    assert!(err.contains("Custom(6001)"), "{err}");
+}
+
+/// An immutable program has no upgrade authority: create it before
+/// giving the authority up.
+#[test]
+fn refuses_create_once_the_program_is_immutable() {
+    let mut t = T::new();
+    let id = t.id;
+    harness::set_upgrade_authority(&mut t.svm, &id, None);
+    let err = t.create().unwrap_err();
+    assert!(err.contains("Custom(6001)"), "{err}");
 }

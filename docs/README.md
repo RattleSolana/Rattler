@@ -45,7 +45,7 @@ Rattler is the framework for writing Solana programs in Rattle: the
 | Template | Shows |
 |---|---|
 | `counter` | declared accounts and instructions, an `#[error]` enum, the IDL |
-| `token` | an SPL token whose mint authority is a program address |
+| `token` | an SPL token whose mint authority is a program address; only the program's upgrade authority may create it |
 | `amm` | a constant-product pool: vaults, signed transfers, rounding in the pool's favour |
 | `escrow` | a token swap between two people, through a vault the program owns; attack tests |
 | `vault` | SOL that unlocks at a time, from the clock sysvar; attack tests |

@@ -39,6 +39,26 @@ export function setAccount(svm: LiteSVM, key: PublicKey, a: { lamports: bigint; 
   svm.setAccount({ address: address(key.toBase58()), lamports: lamports(a.lamports), programAddress: address(a.owner.toBase58()), data: a.data, executable: false, space: BigInt(a.data.length) });
 }
 
+export const UPGRADEABLE_LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+
+/** The program's program-data account: its code and upgrade authority. */
+export function programData(programId: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([programId.toBuffer()], UPGRADEABLE_LOADER)[0];
+}
+
+/**
+ * Sets the program's upgrade authority, or with null makes it immutable,
+ * as a deploy and `solana program set-upgrade-authority` would. (`setup`
+ * loads the program with none.)
+ */
+export function setUpgradeAuthority(svm: LiteSVM, programId: PublicKey, authority: PublicKey | null): void {
+  const at = programData(programId);
+  const a = account(svm, at)!;
+  a.data[12] = authority ? 1 : 0;
+  a.data.set(authority ? authority.toBytes() : new Uint8Array(32), 13);
+  setAccount(svm, at, a);
+}
+
 /** Sends `ixs`, paid by the first signer. */
 export function send(svm: LiteSVM, ixs: TransactionInstruction | TransactionInstruction[], signers: Keypair[]): Sent {
   svm.expireBlockhash();

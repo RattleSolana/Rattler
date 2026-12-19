@@ -3,13 +3,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { create, decodeConfig, findConfigAddress, findMintAddress, mint, open, transfer } from "./client.ts";
-import { account, ata, funded, send, setup, tokenAmount } from "./harness.ts";
+import { account, ata, funded, programData, send, setUpgradeAuthority, setup, tokenAmount } from "./harness.ts";
 
 test("the admin mints, holders transfer, no one else mints", () => {
   const { svm, programId } = setup();
   const admin = funded(svm);
+  // The admin deployed the program: only its upgrade authority may create.
+  setUpgradeAuthority(svm, programId, admin.publicKey);
+  const stranger = funded(svm);
+  const early = send(svm, create(programId, { admin: stranger.publicKey, program: programId, programData: programData(programId) }, { decimals: 6 }), [stranger]);
+  assert.equal(!early.ok && early.name, "NotTheUpgradeAuthority");
   // Seeded accounts (config, mint, authority) are derived by the client.
-  const made = send(svm, create(programId, { admin: admin.publicKey }, { decimals: 6 }), [admin]);
+  const made = send(svm, create(programId, { admin: admin.publicKey, program: programId, programData: programData(programId) }, { decimals: 6 }), [admin]);
   assert.ok(made.ok, made.ok ? "" : made.message);
   const [config] = findConfigAddress(programId);
   assert.ok(decodeConfig(account(svm, config)!.data).admin.equals(admin.publicKey));

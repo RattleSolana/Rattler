@@ -36,6 +36,27 @@ pub fn add_program(svm: &mut LiteSVM, id: Address) {
     PROGRAMS.lock().unwrap().get_or_insert_with(HashSet::new).insert(id);
 }
 
+/// The upgradeable loader, which owns deployed programs.
+pub fn upgradeable_loader() -> Address {
+    "BPFLoaderUpgradeab1e11111111111111111111111".parse().unwrap()
+}
+
+/// The program's program-data account: its code and upgrade authority.
+pub fn program_data(id: &Address) -> Address {
+    Address::find_program_address(&[id.as_ref()], &upgradeable_loader()).0
+}
+
+/// Sets the program's upgrade authority, or with `None` makes it
+/// immutable, as a deploy and `solana program set-upgrade-authority`
+/// would. (`add_program` loads a program with none.)
+pub fn set_upgrade_authority(svm: &mut LiteSVM, id: &Address, authority: Option<&Address>) {
+    let at = program_data(id);
+    let mut acc = svm.get_account(&at).expect("the program's program-data account");
+    acc.data[12] = authority.is_some() as u8;
+    acc.data[13..45].copy_from_slice(authority.map(|a| a.as_ref()).unwrap_or(&[0; 32]));
+    svm.set_account(at, acc).expect("set the program-data account");
+}
+
 /// Sends `tx`. Under `rattle bench` (RATTLE_BENCH_OUT set), a successful
 /// transaction's compute units are recorded against its first instruction
 /// for the program, by that instruction's first byte.

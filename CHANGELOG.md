@@ -4,6 +4,14 @@
 
 ### Security
 
+* `token` template: `create` made its caller the admin, once, so anyone
+  could call it between the deploy and the deployer's own call and own
+  the token (front-running). It takes the program and its program-data
+  account now, and only the program's upgrade authority may call it:
+  create the token before making the program immutable. The test
+  harnesses (Rust and TypeScript) gain `set_upgrade_authority` /
+  `setUpgradeAuthority` and `program_data` / `programData`. From an
+  independent re-check.
 * `amm` template: the pool's address was ("pool", mint_a, mint_b), so
   whoever created a pair's pool first owned it, and only that admin can
   add or remove liquidity: an attacker could take every pair's canonical
