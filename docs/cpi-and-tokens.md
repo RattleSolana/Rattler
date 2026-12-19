@@ -25,6 +25,7 @@ token_mint_to(mint, destination, authority, token, amount, n_seeds)
 token_transfer(source, destination, authority, token, amount, n_seeds)
 token_burn(source, mint, authority, token, amount, n_seeds)
 token_approve(source, delegate, owner, token, amount, n_seeds)
+token_close_account(account, destination, owner, token, n_seeds)  // empty accounts only; rent to destination
 ```
 
 With `n_seeds = 0` the authority signs the transaction itself; with a

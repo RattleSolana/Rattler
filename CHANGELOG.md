@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+* Templates: `escrow` (a token swap between two people, through a vault
+  owned by the escrow's program address) and `vault` (SOL that unlocks at a
+  time, read from the clock sysvar), both on declared accounts and
+  `#[error]` enums, with attack tests: paying into the taker's own account,
+  the wrong mint, a fake escrow or vault, a fake clock, someone else
+  cancelling or withdrawing, emptying a vault below its rent.
+* Standard library: `token_close_account`. `rent_exempt`'s documentation
+  now says what it is: enough for any cluster's rent, more than the minimum
+  where rent is lower (`sysvar::minimum_balance` gives the exact minimum).
+
 * Standard library: `token_transfer_checked` and `token_mint_to_checked`,
   for SPL Token or Token-2022; `rattle::sysvar` reads the clock (slot,
   epoch, Unix time) and rent (the rent-exempt minimum) from their accounts.

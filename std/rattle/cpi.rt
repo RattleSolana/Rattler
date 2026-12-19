@@ -209,6 +209,24 @@ pub fn token_approve(source: &Account, delegate: &Account, owner: &Account, toke
     token_amount_call(4, source, delegate, false, owner, token, amount, n_seeds)
 }
 
+/// Closes the token account `account`, which must hold no tokens, sending
+/// its lamports to `destination`; `owner` owns `account` (or is its close
+/// authority).
+pub fn token_close_account(account: &Account, destination: &Account, owner: &Account, token: &Account, n_seeds: u64) -> u64 {
+    if !is_program(token, token_program_id()) {
+        return WRONG_PROGRAM;
+    }
+    store_u8(DATA, 9);
+    meta_of(0, account, true, false);
+    meta_of(1, destination, true, false);
+    meta_of(2, owner, false, true);
+    info(0, account);
+    info(1, destination);
+    info(2, owner);
+    info(3, token);
+    call(token_program_id(), 3, 1, 4, n_seeds)
+}
+
 // ------------------------------------------- SPL Token or Token-2022
 
 /// Whether `token` is SPL Token or Token-2022: the programs whose

@@ -1,0 +1,246 @@
+#![dialect(Rust)]
+//! {{name}}: a token swap between two people who don't trust each other.
+//!
+//! A maker offers tokens of mint A and asks for an amount of mint B. Their
+//! A tokens wait in a vault, the associated token account of the escrow's
+//! program address, ("escrow", maker, id), which only this program signs
+//! for. A taker who pays the maker the B tokens gets the A tokens; until
+//! then the maker may cancel and take them back. Either way the vault and
+//! the escrow are closed and their rent goes back to the maker.
+//!
+//! The accounts and instructions are declared: the compiler checks
+//! signers, writability, the program accounts' addresses, the escrow's
+//! owner and size, writes the dispatch, and lists everything in the IDL
+//! (`rattle idl`). The program checks the rest: the escrow's address, the
+//! maker, the vault, and that the maker is paid into their own account.
+
+use sol::*;
+
+mod rattle;
+use rattle::accounts::*;
+use rattle::cpi::*;
+use rattle::pda;
+use rattle::token::*;
+use rattle::USER_HEAP;
+
+#[repr(C)]
+struct Escrow {
+    maker: [u8; 32],
+    mint_a: [u8; 32],
+    mint_b: [u8; 32],
+    vault: [u8; 32],
+    id: u64,
+    /// The B tokens the maker asks for.
+    want: u64,
+    bump: u8,
+}
+
+/// The escrow's errors: codes from 6000, names in the IDL and the log.
+#[error]
+enum EscrowError {
+    /// The escrow isn't at its program address, ("escrow", maker, id).
+    NotTheEscrow,
+    /// A mint isn't an initialized SPL Token mint.
+    NotAMint,
+    /// The offer and the price must both be more than zero.
+    ZeroAmount,
+    /// The account passed as the maker isn't the escrow's maker.
+    NotTheMaker,
+    /// The account passed as the vault isn't the escrow's vault.
+    NotTheVault,
+    /// The account to pay the maker isn't the maker's, of mint B.
+    NotTheMakersAccount,
+}
+
+/// Sets the escrow's seeds, ("escrow", maker, id), with the id's 8 bytes at
+/// USER_HEAP. `pda::is` or `pda::is_with_bump` then adds the bump: 4 seeds
+/// to sign with.
+fn escrow_seeds(maker: u64, id: u64) {
+    store_u64(USER_HEAP, id);
+    pda::seed(0, "escrow".as_ptr(), 6);
+    pda::seed(1, maker, 32);
+    pda::seed(2, USER_HEAP, 8);
+}
+
+#[accounts]
+struct Make {
+    #[signer]
+    #[writable]
+    maker: Account,
+    #[writable]
+    escrow: Account,
+    mint_a: Account,
+    mint_b: Account,
+    /// The maker's token account of mint A, to fill the vault from.
+    #[writable]
+    maker_a: Account,
+    #[writable]
+    vault: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+    #[address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")]
+    associated_token_program: Account,
+}
+
+/// Offers `offer` A tokens for `want` B tokens, in the maker's escrow
+/// number `id`.
+#[instruction(0)]
+fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
+    let maker = adopt(a.maker as u64);
+    let escrow = adopt(a.escrow as u64);
+    let mint_a = adopt(a.mint_a as u64);
+    let mint_b = adopt(a.mint_b as u64);
+    let maker_a = adopt(a.maker_a as u64);
+    let vault = adopt(a.vault as u64);
+    let system = adopt(a.system_program as u64);
+    let token = adopt(a.token_program as u64);
+    let ata = adopt(a.associated_token_program as u64);
+    if offer == 0 || want == 0 {
+        return EscrowError::ZeroAmount;
+    }
+    if !is_mint(mint_a) || !is_mint(mint_b) {
+        return EscrowError::NotAMint;
+    }
+    escrow_seeds(key(maker), id);
+    if !pda::is(escrow, 3, a.program_id) {
+        return EscrowError::NotTheEscrow;
+    }
+    let bump = load_u8(pda::BUMP);
+    // Fails if the escrow exists: a maker's ids are used once at a time.
+    let status = system_create_account(maker, escrow, system, rent_exempt(Escrow::SIZE), Escrow::SIZE, a.program_id, 4);
+    if status != 0 {
+        return status;
+    }
+    // The associated token program checks the vault's address.
+    let status = ata_create(maker, vault, escrow, mint_a, system, token, ata);
+    if status != 0 {
+        return status;
+    }
+    let status = token_transfer(maker_a, vault, maker, token, offer, 0);
+    if status != 0 {
+        return status;
+    }
+    let e = Escrow::at(data(escrow));
+    memcpy(e.maker.as_ptr(), key(maker), 32);
+    memcpy(e.mint_a.as_ptr(), key(mint_a), 32);
+    memcpy(e.mint_b.as_ptr(), key(mint_b), 32);
+    memcpy(e.vault.as_ptr(), key(vault), 32);
+    e.id = id;
+    e.want = want;
+    e.bump = bump;
+    0
+}
+
+/// Empties the vault into `to`, closes it and the escrow, and returns their
+/// rent to the maker. The escrow signs, with its seeds.
+fn settle(e: &mut Escrow, escrow: &mut Account, maker: &mut Account, vault: &mut Account, to: &mut Account, token: &mut Account, program: u64) -> u64 {
+    escrow_seeds(e.maker.as_ptr(), e.id);
+    if !pda::is_with_bump(escrow, 3, e.bump, program) {
+        return EscrowError::NotTheEscrow;
+    }
+    let amount = token_account(vault).amount;
+    let status = token_transfer(vault, to, escrow, token, amount, 4);
+    if status != 0 {
+        return status;
+    }
+    let status = token_close_account(vault, maker, escrow, token, 4);
+    if status != 0 {
+        return status;
+    }
+    // Close the escrow: no lamports, and no maker, so nothing later in the
+    // same transaction can use it before the runtime removes it.
+    for i in 0..4 {
+        store_u64(e.maker.as_ptr() + 8 * i, 0);
+    }
+    move_lamports(escrow, maker, escrow.lamports);
+    0
+}
+
+#[accounts]
+struct Take {
+    #[signer]
+    taker: Account,
+    #[writable]
+    escrow: Account<Escrow>,
+    /// Gets the escrow's and the vault's rent back.
+    #[writable]
+    maker: Account,
+    /// The taker's token account of mint A, to receive the offer.
+    #[writable]
+    taker_a: Account,
+    /// The taker's token account of mint B, to pay from.
+    #[writable]
+    taker_b: Account,
+    /// The maker's token account of mint B, to be paid into.
+    #[writable]
+    maker_b: Account,
+    #[writable]
+    vault: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Pays the maker what they asked for, and takes the offer.
+#[instruction(1)]
+fn take(a: &Take) -> u64 {
+    let taker = adopt(a.taker as u64);
+    let escrow = adopt(a.escrow_info as u64);
+    let maker = adopt(a.maker as u64);
+    let taker_a = adopt(a.taker_a as u64);
+    let taker_b = adopt(a.taker_b as u64);
+    let maker_b = adopt(a.maker_b as u64);
+    let vault = adopt(a.vault as u64);
+    let token = adopt(a.token_program as u64);
+    let e = a.escrow;
+    if !key_eq(e.maker.as_ptr(), key(maker)) {
+        return EscrowError::NotTheMaker;
+    }
+    if !key_eq(e.vault.as_ptr(), key(vault)) {
+        return EscrowError::NotTheVault;
+    }
+    // Without this, a taker could "pay" into an account of their own.
+    if !is_token_account_of(maker_b, e.mint_b.as_ptr(), e.maker.as_ptr()) {
+        return EscrowError::NotTheMakersAccount;
+    }
+    let status = token_transfer(taker_b, maker_b, taker, token, e.want, 0);
+    if status != 0 {
+        return status;
+    }
+    settle(e, escrow, maker, vault, taker_a, token, a.program_id)
+}
+
+#[accounts]
+struct Cancel {
+    #[signer]
+    #[writable]
+    maker: Account,
+    #[writable]
+    escrow: Account<Escrow>,
+    /// The maker's token account of mint A, to get the offer back.
+    #[writable]
+    maker_a: Account,
+    #[writable]
+    vault: Account,
+    #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
+    token_program: Account,
+}
+
+/// Takes the offer back and closes the escrow; only its maker may.
+#[instruction(2)]
+fn cancel(a: &Cancel) -> u64 {
+    let maker = adopt(a.maker as u64);
+    let escrow = adopt(a.escrow_info as u64);
+    let maker_a = adopt(a.maker_a as u64);
+    let vault = adopt(a.vault as u64);
+    let token = adopt(a.token_program as u64);
+    let e = a.escrow;
+    if !key_eq(e.maker.as_ptr(), key(maker)) {
+        return EscrowError::NotTheMaker;
+    }
+    if !key_eq(e.vault.as_ptr(), key(vault)) {
+        return EscrowError::NotTheVault;
+    }
+    settle(e, escrow, maker, vault, maker_a, token, a.program_id)
+}

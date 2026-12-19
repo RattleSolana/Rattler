@@ -70,7 +70,7 @@ jobs:
       - name: Make and test a project from each template
         run: |
           mkdir -p "$RUNNER_TEMP/projects" && cd "$RUNNER_TEMP/projects"
-          for t in counter token amm; do
+          for t in counter token amm escrow vault; do
             rattle new "my-$t" --template "$t"
             (cd "my-$t" && rattle test && rattle client)
           done

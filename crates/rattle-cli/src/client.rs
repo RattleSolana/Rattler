@@ -59,14 +59,14 @@ fn decoder(w: &mut String, a: &AccountType) {
         let _ = writeln!(w, "  {}: {};", camel(&f.name), ts_type(&f.ty));
     }
     let _ = writeln!(w, "}}\n");
-    let _ = writeln!(w, "/** The size of a `{}` in bytes{}. */", a.name, if a.packed { ", packed" } else { "" });
+    let _ = writeln!(w, "/** The size of {} `{}` in bytes{}. */", article(&a.name), a.name, if a.packed { ", packed" } else { "" });
     let _ = writeln!(w, "export const {}_SIZE = {size};\n", a.name.to_uppercase());
-    let _ = writeln!(w, "/** Reads a `{}` from an account's data. */", a.name);
+    let _ = writeln!(w, "/** Reads {} `{}` from an account's data. */", article(&a.name), a.name);
     let _ = writeln!(w, "export function decode{p}(data: Uint8Array): {p} {{");
-    let _ = writeln!(w, "  if (data.length < {size}) throw new RangeError(`a {} needs {size} bytes, got ${{data.length}}`);", a.name);
+    let _ = writeln!(w, "  if (data.length < {size}) throw new RangeError(`{} {} needs {size} bytes, got ${{data.length}}`);", article(&a.name), a.name);
     if !a.discriminator.is_empty() {
         let d = a.discriminator.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
-        let _ = writeln!(w, "  if (![{d}].every((b, i) => data[i] === b)) throw new Error(\"not a {}: wrong discriminator\");", a.name);
+        let _ = writeln!(w, "  if (![{d}].every((b, i) => data[i] === b)) throw new Error(\"not {} {}: wrong discriminator\");", article(&a.name), a.name);
     }
     let _ = writeln!(w, "  return {{");
     for (f, o) in a.fields.iter().zip(a.offsets()) {
@@ -268,5 +268,13 @@ mod tests {
         ] {
             assert!(ts.contains(want), "missing {want}\n{ts}");
         }
+    }
+}
+
+/// "a" or "an", for a name in the generated comments and messages.
+fn article(name: &str) -> &'static str {
+    match name.chars().next().map(|c| c.to_ascii_lowercase()) {
+        Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
+        _ => "a",
     }
 }

@@ -17,7 +17,7 @@ will be attached to Rattler's releases from the first tagged version.)
 ## Make a project
 
 ```console
-rattle new my-counter               # or --template token, --template amm
+rattle new my-counter               # or --template token, amm, escrow, vault
 cd my-counter
 ```
 

@@ -55,9 +55,12 @@ pub fn adopt(header: u64) -> &mut Account {
     a
 }
 
-/// The lamports an account of `space` bytes needs to be rent-exempt, at
-/// Solana's current rent (3,480 lamports per byte-year, two years, plus 128
-/// bytes of account overhead): the amount to fund a new account with.
+/// Enough lamports for an account of `space` bytes to be rent-exempt, by
+/// Solana's original rent (3,480 lamports per byte-year, two years, plus
+/// 128 bytes of account overhead), which no cluster's rent exceeds: an
+/// amount to fund a new account with that needs no sysvar. Where rent is
+/// lower it is more than the minimum; for the exact minimum, read the rent
+/// sysvar with `sysvar::minimum_balance`.
 pub fn rent_exempt(space: u64) -> u64 {
     (128 + space) * 6960
 }

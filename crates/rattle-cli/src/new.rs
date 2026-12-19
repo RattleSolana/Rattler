@@ -1,4 +1,4 @@
-//! `rattle new <name> [--template counter|token|amm]`: a project from a
+//! `rattle new <name> [--template counter|token|amm|escrow|vault]`: a project from a
 //! template. Templates live in templates/ and are built into the tool;
 //! `{{name}}` and `{{template}}` in them become the project's name and the
 //! template's.
@@ -47,6 +47,22 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
             ("tests/tests/program.rs", include_str!("../../../templates/amm/tests/tests/program.rs")),
         ],
     ),
+    (
+        "escrow",
+        "a token swap between two people: a vault its program address owns, signed transfers and closes, attack tests",
+        &[
+            ("src/lib.rt", include_str!("../../../templates/escrow/src/lib.rt")),
+            ("tests/tests/program.rs", include_str!("../../../templates/escrow/tests/tests/program.rs")),
+        ],
+    ),
+    (
+        "vault",
+        "a SOL vault at a program address that unlocks at a time: the clock sysvar, lamports moved by the program, attack tests",
+        &[
+            ("src/lib.rt", include_str!("../../../templates/vault/src/lib.rt")),
+            ("tests/tests/program.rs", include_str!("../../../templates/vault/tests/tests/program.rs")),
+        ],
+    ),
 ];
 
 /// Writes a new project named `name` from `template` into `dir`.
@@ -71,7 +87,7 @@ pub fn create(dir: &Path, name: &str, template: &str) -> Result<(), String> {
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let o = Opts::parse(args, &["template"], &[])?;
-    let name = o.positional.first().ok_or("`rattle new` needs a name: `rattle new my-program [--template counter|token|amm]`")?;
+    let name = o.positional.first().ok_or("`rattle new` needs a name: `rattle new my-program [--template counter|token|amm|escrow|vault]`")?;
     let template = o.get("template").unwrap_or("counter");
     create(Path::new(name), name, template)?;
     let about = TEMPLATES.iter().find(|t| t.0 == template).map(|t| t.1).unwrap_or("");

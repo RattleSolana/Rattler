@@ -1,0 +1,132 @@
+#![dialect(Rust)]
+//! {{name}}: a SOL vault that unlocks at a time.
+//!
+//! Each owner has one vault, at the program address ("vault", owner). Anyone
+//! may pay into it; only its owner takes SOL out (to the owner), and only once the clock
+//! reaches the vault's unlock time. The vault always keeps the lamports
+//! it was opened with, which keep it rent-exempt.
+//!
+//! The accounts and instructions are declared: the compiler checks
+//! signers, writability, ownership, the clock's address and the data's
+//! length, writes the dispatch, and lists everything in the IDL
+//! (`rattle idl`). The program checks the rest: the vault's address and
+//! owner, and the time.
+
+use sol::*;
+
+mod rattle;
+use rattle::accounts::*;
+use rattle::cpi::*;
+use rattle::pda;
+use rattle::sysvar;
+
+#[repr(C)]
+struct Vault {
+    owner: [u8; 32],
+    /// Unix time, in seconds, from which the owner may withdraw.
+    unlock_at: u64,
+    bump: u8,
+}
+
+/// The vault's errors: codes from 6000, names in the IDL and the log.
+#[error]
+enum VaultError {
+    /// The vault isn't at its program address, ("vault", owner).
+    NotTheVault,
+    /// Only the vault's owner may withdraw.
+    NotTheOwner,
+    /// The vault hasn't reached its unlock time.
+    StillLocked,
+    /// The withdrawal would take the lamports the vault was opened with.
+    WouldEmptyVault,
+}
+
+#[accounts]
+struct Open {
+    #[signer]
+    #[writable]
+    owner: Account,
+    #[writable]
+    vault: Account,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Opens the owner's vault, locked until `unlock_at`.
+#[instruction(0)]
+fn open(a: &Open, unlock_at: u64) -> u64 {
+    let owner = adopt(a.owner as u64);
+    let vault = adopt(a.vault as u64);
+    let system = adopt(a.system_program as u64);
+    pda::seed(0, "vault".as_ptr(), 5);
+    pda::seed(1, key(owner), 32);
+    if !pda::is(vault, 2, a.program_id) {
+        return VaultError::NotTheVault;
+    }
+    let bump = load_u8(pda::BUMP);
+    // Fails if the vault exists: one per owner.
+    let status = system_create_account(owner, vault, system, rent_exempt(Vault::SIZE), Vault::SIZE, a.program_id, 3);
+    if status != 0 {
+        return status;
+    }
+    let v = Vault::at(data(vault));
+    memcpy(v.owner.as_ptr(), key(owner), 32);
+    v.unlock_at = unlock_at;
+    v.bump = bump;
+    0
+}
+
+#[accounts]
+struct Deposit {
+    #[signer]
+    #[writable]
+    payer: Account,
+    // Account<Vault>: owned by this program, with a Vault's worth of data.
+    #[writable]
+    vault: Account<Vault>,
+    #[address("11111111111111111111111111111111")]
+    system_program: Account,
+}
+
+/// Pays `lamports` into a vault; anyone may.
+#[instruction(1)]
+fn deposit(a: &Deposit, lamports: u64) -> u64 {
+    let payer = adopt(a.payer as u64);
+    let vault = adopt(a.vault_info as u64);
+    let system = adopt(a.system_program as u64);
+    system_transfer(payer, vault, system, lamports, 0)
+}
+
+#[accounts]
+struct Withdraw {
+    #[signer]
+    #[writable]
+    owner: Account,
+    #[writable]
+    vault: Account<Vault>,
+    #[address("SysvarC1ock11111111111111111111111111111111")]
+    clock: Account,
+}
+
+/// Moves `lamports` from the owner's vault to the owner, once it's
+/// unlocked.
+#[instruction(2)]
+fn withdraw(a: &Withdraw, lamports: u64) -> u64 {
+    let vault = adopt(a.vault_info as u64);
+    let owner = adopt(a.owner as u64);
+    if !key_eq(a.vault.owner.as_ptr(), a.owner.key.as_ptr()) {
+        return VaultError::NotTheOwner;
+    }
+    if sysvar::unix_timestamp(adopt(a.clock as u64)) < a.vault.unlock_at {
+        return VaultError::StillLocked;
+    }
+    let keep = rent_exempt(Vault::SIZE);
+    if vault.lamports < keep || vault.lamports - keep < lamports {
+        return VaultError::WouldEmptyVault;
+    }
+    // The program owns the vault, so it moves the lamports itself; the
+    // runtime checks that none are created or lost.
+    move_lamports(vault, owner, lamports);
+    log_u64(lamports, vault.lamports, 0, 0, 0);
+    0
+}

@@ -44,6 +44,8 @@ try {
   const counter = await client("counter");
   const amm = await client("amm");
   const token = await client("token");
+  const escrow = await client("escrow");
+  const vault = await client("vault");
 
   await test("counter: increment's bytes and accounts", async () => {
     const ix = counter.increment(pid, { counter: k(1), authority: k(2) }, { amount: 5n });
@@ -113,6 +115,24 @@ try {
     const accounts = { admin: k(1), config: k(2), mint: k(3), authority: k(4), systemProgram: k(5), tokenProgram: k(6) };
     assert.deepEqual([...token.create(pid, accounts, { decimals: 9 }).data], [0, 9]);
     assert.throws(() => token.create(pid, accounts, { decimals: 256 }), RangeError);
+  });
+
+  await test("escrow: make's arguments, the fixed program accounts filled in, and the errors", async () => {
+    const ix = escrow.make(pid, { maker: k(1), escrow: k(2), mintA: k(3), mintB: k(4), makerA: k(5), vault: k(6) }, { id: 7n, offer: 1000n, want: 250n });
+    assert.deepEqual([...ix.data], [0, ...le(7, 8), ...le(1000, 8), ...le(250, 8)]);
+    assert.equal(ix.keys.length, 9);
+    assert.ok(ix.keys[7].pubkey.equals(new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")));
+    assert.deepEqual([...escrow.take(pid, { taker: k(1), escrow: k(2), maker: k(3), takerA: k(4), takerB: k(5), makerB: k(6), vault: k(7) }, {}).data], [1]);
+    assert.equal(escrow.ESCROW_SIZE, 152);
+    assert.equal(escrow.errorFor(6005).name, "NotTheMakersAccount");
+    assert.equal(escrow.explainError({ InstructionError: [0, { Custom: 6003 }] }).name, "NotTheMaker");
+  });
+
+  await test("vault: withdraw names the clock, and the errors", async () => {
+    const ix = vault.withdraw(pid, { owner: k(1), vault: k(2) }, { lamports: 5n });
+    assert.ok(ix.keys[2].pubkey.equals(new PublicKey("SysvarC1ock11111111111111111111111111111111")));
+    assert.deepEqual([...ix.data], [2, ...le(5, 8)]);
+    assert.equal(vault.errorFor(6002).name, "StillLocked");
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });
