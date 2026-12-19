@@ -1,0 +1,121 @@
+{
+  "name": "rattle",
+  "displayName": "Rattle",
+  "description": "Rattle (.rt) for Solana programs: highlighting, snippets, and `rattle build` errors as problems",
+  "version": "0.1.1",
+  "publisher": "rattlesolana",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RattleSolana/Rattler"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "workspaceContains:**/Rattle.toml"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "rattle",
+        "aliases": [
+          "Rattle",
+          "rattle"
+        ],
+        "extensions": [
+          ".rt"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "rattle",
+        "scopeName": "source.rattle",
+        "path": "./syntaxes/rattle.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "rattle",
+        "path": "./snippets/rattle.json"
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "rattle",
+        "label": "Rattle compiler errors",
+        "owner": "rattle",
+        "source": "rattle",
+        "applyTo": "allDocuments",
+        "severity": "error",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^rattle: (.+?):(\\d+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        }
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "rattle",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "build",
+              "test"
+            ],
+            "description": "The rattle command to run"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "rattle.build",
+        "title": "Build",
+        "category": "Rattle"
+      },
+      {
+        "command": "rattle.test",
+        "title": "Test",
+        "category": "Rattle"
+      }
+    ],
+    "configuration": {
+      "title": "Rattle",
+      "properties": {
+        "rattle.path": {
+          "type": "string",
+          "default": "rattle",
+          "description": "The rattle tool to run: a name on PATH or a full path."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "vscode-tmgrammar-test test/*.rt && node test/problem-matcher.test.mjs && node test/all-sources.test.mjs",
+    "package": "npx --yes @vscode/vsce@3.9.2 package --no-dependencies"
+  },
+  "devDependencies": {
+    "vscode-oniguruma": "^1.7.0",
+    "vscode-textmate": "^7.0.4",
+    "vscode-tmgrammar-test": "^0.1.3"
+  }
+}

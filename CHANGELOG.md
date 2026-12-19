@@ -29,6 +29,14 @@ On Rattle-Svm f2dd7c5.
 
 ### Changes
 
+* Editor support: a VS Code extension in `editors/vscode/` with
+  highlighting for `.rt`, snippets, and **Rattle: Build** / **Rattle: Test**
+  tasks whose compile errors appear as problems. Each release attaches it
+  as a `.vsix`; it is not on any marketplace.
+* `rattle new` prints the new program's instructions, their accounts,
+  seeds and errors, and the commands to run next.
+* Docs: [Security model](docs/security-model.md), what the generated
+  account checks guarantee and what they leave to the program.
 * Standard library: `set_discriminator(a, "account:T")` makes an account
   the program just created an `Account<T>`; `typed_data(a)` is where its
   `T` starts. (An account created before the instruction can be declared

@@ -93,3 +93,22 @@ jobs:
         working-directory: clients
         env:
           RATTLE: ${{ github.workspace }}/bin/rattle
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattle-vsix
+          path: editors/vscode/*.vsix

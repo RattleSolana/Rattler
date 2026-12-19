@@ -20,6 +20,13 @@ Or download `rattle` from the
 on your PATH. `rattle test` still needs Rust: the tests are a Rust crate.
 `rattle doctor` checks what's there.
 
+### Your editor
+
+`editors/vscode/` is a VS Code extension: highlighting, snippets, and
+build errors in the Problems panel. Each
+[release](https://github.com/RattleSolana/Rattler/releases) attaches it as a
+`.vsix`: install it with **Extensions: Install from VSIX...**.
+
 ## Make a project
 
 ```console

@@ -1,7 +1,8 @@
 name: Release
 
-# Builds the rattle tool for Linux, macOS and Windows when a version tag
-# (v0.1.0, ...) is pushed, and attaches the binaries to that tag's release.
+# Builds the rattle tool for Linux, macOS and Windows, and the VS Code
+# extension (.vsix), when a version tag (v0.1.0, ...) is pushed, and
+# attaches them to that tag's release.
 on:
   push:
     tags: ["v*"]
@@ -40,3 +41,23 @@ jobs:
         with:
           files: ${{ env.ASSET }}
           generate_release_notes: true
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm test
+      # The .vsix takes the tag's version. It is attached to the release
+      # only: the extension is not published to any marketplace.
+      - run: npm version --no-git-tag-version "${GITHUB_REF_NAME#v}" --allow-same-version
+      - run: npm run package
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: editors/vscode/*.vsix

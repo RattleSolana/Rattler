@@ -1,0 +1,86 @@
+// SYNTAX TEST "source.rattle" "Rattle: keywords, attributes, types, strings, numbers, comments"
+#![dialect(Rust)]
+// <~~- punctuation.definition.attribute.rattle
+// ^^^^^^^ meta.attribute.rattle entity.other.attribute-name.rattle
+//! the program's documentation
+// <------------------------------ comment.line.documentation.rattle
+/// a doc comment
+// <----------------- comment.line.documentation.rattle
+// a plain comment
+// <------------------ comment.line.double-slash.rattle
+/* a block /* nested */ still a comment */ use
+// <------------------------------------- comment.block.rattle
+//                                         ^^^ keyword.other.rattle
+
+use rattle::accounts::*;
+// <--- keyword.other.rattle
+//  ^^^^^^ entity.name.namespace.rattle
+//        ^^ punctuation.separator.namespace.rattle
+
+#[repr(C)]
+struct Vault {
+// <------ storage.type.rattle
+//     ^^^^^ entity.name.type.rattle
+    owner: Pubkey,
+//         ^^^^^^ support.type.primitive.rattle
+    total: u128,
+//         ^^^^ support.type.primitive.rattle
+    unlock_at: i64,
+//             ^^^ support.type.primitive.rattle
+}
+
+#[error]
+// <- meta.attribute.rattle punctuation.definition.attribute.rattle
+//^^^^^ entity.other.attribute-name.rattle
+enum VaultError {
+    StillLocked,
+}
+
+#[accounts]
+//^^^^^^^^ entity.other.attribute-name.rattle
+struct Open {
+    #[seeds("vault", owner, args.id)]
+//    ^^^^^ entity.other.attribute-name.rattle
+//          ^^^^^^^ string.quoted.double.rattle
+//                   ^^^^^ meta.attribute.rattle variable.other.rattle
+//                          ^^^^ variable.language.args.rattle
+//                               ^^ variable.parameter.rattle
+    vault: Account<Vault>,
+//         ^^^^^^^ support.type.account.rattle
+//                 ^^^^^ entity.name.type.rattle
+    #[token(mint = mint, authority = owner, allow_frozen)]
+//          ^^^^ variable.parameter.rattle
+//                       ^^^^^^^^^ variable.parameter.rattle
+//                                          ^^^^^^^^^^^^ variable.other.rattle
+    owner_tokens: Account,
+}
+
+const LIMIT: u64 = 0xFF_FF + 1_000u64;
+// <----- storage.type.rattle
+//    ^^^^^ constant.other.rattle
+//                 ^^^^^^^ constant.numeric.rattle
+//                           ^^^^^^^^ constant.numeric.rattle
+
+#[instruction(0)]
+//            ^ constant.numeric.rattle
+fn open(a: &Open, id: u64) -> u64 {
+// <-- storage.type.function.rattle
+// ^^^^ entity.name.function.rattle
+//                         ^^ keyword.operator.arrow.rattle
+    let mut n = id as u8;
+//  ^^^ storage.type.rattle
+//      ^^^ storage.modifier.rattle
+//                 ^^ keyword.operator.cast.rattle
+    if n == 0 && true {
+//  ^^ keyword.control.rattle
+//               ^^^^ constant.language.boolean.rattle
+        return VaultError::StillLocked;
+//      ^^^^^^ keyword.control.rattle
+//             ^^^^^^^^^^ entity.name.namespace.rattle
+    }
+    log(b"opened\n");
+//  ^^^ entity.name.function.call.rattle
+//      ^^^^^^^^^^^ string.quoted.double.rattle
+//              ^^ constant.character.escape.rattle
+    0
+}

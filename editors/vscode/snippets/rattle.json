@@ -1,0 +1,116 @@
+{
+  "New program": {
+    "prefix": "program",
+    "description": "A program: its data, errors, one declared instruction",
+    "body": [
+      "#![dialect(Rust)]",
+      "//! ${1:my_program}: ${2:what it does}.",
+      "",
+      "use sol::*;",
+      "",
+      "mod rattle;",
+      "use rattle::accounts::*;",
+      "use rattle::cpi::*;",
+      "",
+      "#[repr(C)]",
+      "struct ${3:State} {",
+      "    authority: Pubkey,",
+      "    ${4:value}: u64,",
+      "}",
+      "",
+      "#[error]",
+      "enum ${5:MyError} {",
+      "    /// Only the authority may do this.",
+      "    NotTheAuthority,",
+      "}",
+      "",
+      "#[accounts]",
+      "struct ${6:Update} {",
+      "    #[writable]",
+      "    ${7:state}: Account<${3}>,",
+      "    #[signer]",
+      "    authority: Account,",
+      "}",
+      "",
+      "#[instruction(0)]",
+      "fn ${8:update}(a: &${6}, ${4}: u64) -> u64 {",
+      "    if !key_eq(a.${7}.authority.as_ptr(), a.authority.key.as_ptr()) {",
+      "        return ${5}::NotTheAuthority;",
+      "    }",
+      "    a.${7}.${4} = ${4};",
+      "    0",
+      "}",
+      "$0"
+    ]
+  },
+  "#[accounts] struct": {
+    "prefix": "accounts",
+    "description": "The accounts an instruction takes, with their checks",
+    "body": [
+      "#[accounts]",
+      "struct ${1:Name} {",
+      "    #[signer]",
+      "    #[writable]",
+      "    ${2:payer}: Account,",
+      "    #[writable]",
+      "    #[seeds(\"${3:seed}\", ${2})]",
+      "    ${4:state}: Account<${5:State}>,",
+      "    #[address(\"11111111111111111111111111111111\")]",
+      "    system_program: Account,",
+      "}",
+      "$0"
+    ]
+  },
+  "#[instruction]": {
+    "prefix": "instruction",
+    "description": "An instruction: its number, accounts and arguments",
+    "body": [
+      "#[instruction(${1:0})]",
+      "fn ${2:name}(a: &${3:Accounts}${4:, amount: u64}) -> u64 {",
+      "    $0",
+      "    0",
+      "}"
+    ]
+  },
+  "#[error] enum": {
+    "prefix": "error",
+    "description": "The program's errors: codes from 6000, in the IDL and the log",
+    "body": [
+      "#[error]",
+      "enum ${1:MyError} {",
+      "    /// ${2:What went wrong.}",
+      "    ${3:Name},",
+      "}",
+      "$0"
+    ]
+  },
+  "CPI token transfer": {
+    "prefix": "transfer",
+    "description": "Move tokens with the token program (n_seeds > 0 when a program address signs)",
+    "body": [
+      "let ${1:source} = adopt(a.${1} as u64);",
+      "let ${2:destination} = adopt(a.${2} as u64);",
+      "let ${3:authority} = adopt(a.${3} as u64);",
+      "let token = adopt(a.token_program as u64);",
+      "let status = token_transfer(${1}, ${2}, ${3}, token, ${4:amount}, ${5:0});",
+      "if status != 0 {",
+      "    return status;",
+      "}",
+      "$0"
+    ]
+  },
+  "CPI SOL transfer": {
+    "prefix": "transfer-sol",
+    "description": "Move lamports with the system program",
+    "body": [
+      "let ${1:from} = adopt(a.${1} as u64);",
+      "let ${2:to} = adopt(a.${2} as u64);",
+      "let system = adopt(a.system_program as u64);",
+      "let status = system_transfer(${1}, ${2}, system, ${3:lamports}, ${4:0});",
+      "if status != 0 {",
+      "    return status;",
+      "}",
+      "$0"
+    ]
+  }
+}
