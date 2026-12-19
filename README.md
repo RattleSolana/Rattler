@@ -1,0 +1,75 @@
+# Rattler
+
+The framework for writing Solana programs in
+[Rattle](https://github.com/RattleSolana/Rattle-Svm): a `rattle` command
+that makes, builds, tests, deploys and verifies programs, a standard
+library, TypeScript clients, and templates.
+
+```console
+cargo install --locked --git https://github.com/RattleSolana/Rattler rattle-cli
+
+rattle new my-amm --template amm      # or counter, token
+cd my-amm
+rattle test                           # build, then tests in Solana's VM
+rattle deploy --cluster devnet --keypair payer.json
+rattle verify <program-id> --cluster devnet
+rattle client                         # target/client/my-amm.ts
+```
+
+**Start with the [guide](docs/README.md).**
+
+## What's here
+
+| | |
+|---|---|
+| [`crates/rattle-cli`](crates/rattle-cli) | the `rattle` command |
+| [`crates/rattle-build`](crates/rattle-build) | building with the standard library, and the IDL; the only crate that uses the compiler |
+| [`std/`](std) | the standard library: accounts, program addresses, calls to the system program, SPL Token and associated token accounts, token layouts, rounding maths, logging; with its tests in Solana's VM |
+| [`templates/`](templates) | `counter`, `token`, `amm`: what `rattle new` makes, each tested |
+| [`clients/`](clients) | tests of the generated TypeScript clients |
+| [`docs/`](docs) | the guide |
+
+## The commands
+
+| | |
+|---|---|
+| `rattle new <name> [--template counter\|token\|amm]` | a project: Rattle.toml, src/lib.rt, idl.json, tests, README |
+| `rattle build` | compiles to `target/deploy/<name>.so`; makes the program's keypair on first build; checks and copies the IDL |
+| `rattle test` | builds, then runs the project's tests (litesvm) against the build |
+| `rattle deploy --cluster devnet --keypair payer.json` | deploys with the upgradeable loader, or upgrades if the program exists; mainnet only with `--i-know-this-is-mainnet` |
+| `rattle verify <program-id> --cluster devnet` | downloads the deployed program and compares it byte for byte with the build |
+| `rattle client` | a TypeScript client for `@solana/web3.js` from the IDL |
+
+## Rattler and the compiler
+
+[Rattle-Svm](https://github.com/RattleSolana/Rattle-Svm) is the compiler:
+the language, its checks, and code generated from declarations. Rattler is
+everything around it, and has no language features of its own; see
+[Framework and compiler](docs/framework-vs-compiler.md).
+
+`rattle` has the compiler built in, pinned to one commit of Rattle-Svm
+(`[workspace.dependencies]` in [Cargo.toml](Cargo.toml)), so a given
+`rattle` always builds the same bytes from the same source: that is what
+makes `rattle verify` work. To move to a newer compiler, change `rev`
+there, run `cargo update -p rattle-svm`, and run every check below.
+
+## Checks
+
+```console
+cargo test --release --locked                    # the tool and the IDL
+(cd std/tests && cargo test --release --locked)  # the standard library in the VM
+for t in counter token amm; do                   # each template, as a user gets it
+  rattle new my-$t --template $t && (cd my-$t && rattle test)
+done
+(cd clients && npm ci && npm test)               # the generated clients
+```
+
+CI runs all of them on every push.
+
+## Status
+
+Young and unaudited. The templates show the checks a program needs, and
+their tests try to break them, but use devnet until you've had your own
+program reviewed.
+
+Licensed under [Apache-2.0](LICENSE).

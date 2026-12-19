@@ -1,0 +1,71 @@
+# Accounts
+
+A Solana program gets one block of input: each account (its flags, key,
+owner, lamports and data), then the instruction data, then its own address.
+`rattle::accounts` reads it.
+
+```rust
+use sol::*;
+mod rattle;
+use rattle::accounts::*;
+
+fn entrypoint(input: u64) -> u64 {
+    if !begin(input, 2) { return 1; }      // exactly two accounts, no repeats
+    let vault = account(input, 0);         // &mut Account
+    let owner = account(input, 1);
+    if !owner.is_signer { return 2; }
+    if !writable_owned(vault, program_id(input), 40) { return 3; }
+    let amount = load_u64(ix_data(input) + 1);
+    ...
+}
+```
+
+## The rules it keeps
+
+* **Call `begin` first.** It checks the number of accounts and refuses any
+  account passed twice. Programs that trust two account positions to be
+  different accounts (a source and a destination, say) are a classic way to
+  lose funds; `begin` rules that out for every program that uses it.
+* **Positions survive resizes.** Each account's data length can change
+  during a call (a cross-program call can grow it). Accounts after it must
+  still be found where the runtime put them, so `begin` records each
+  account's original length and `account(input, i)` uses that, not the
+  current one.
+* **Check owners.** Data in an account your program doesn't own can say
+  anything. `owned_by(a, program_id(input))` and `writable_owned` (owned,
+  writable, and at least as long as the struct you'll read) are the checks
+  to make before you trust an account's data.
+
+## The functions
+
+| | |
+|---|---|
+| `begin(input, n)` | exactly `n` accounts, none repeated; records original lengths |
+| `count(input)` | how many accounts there are |
+| `account(input, i)` | the `i`th account, as `&mut Account` |
+| `data(a)` | the address of its data |
+| `ix_data(input)`, `ix_len(input)` | the instruction data |
+| `program_id(input)` | the address of this program's id |
+| `key(a)`, `key_is(a, k)`, `key_eq(k1, k2)` | addresses |
+| `owned_by(a, program)`, `has_data(a, len)`, `writable_owned(a, program, len)` | checks |
+| `move_lamports(from, to, n)` | between accounts this program owns |
+| `rent_exempt(space)` | lamports a new account of `space` bytes needs |
+
+`Account`'s fields: `is_signer`, `is_writable`, `executable`, `key`,
+`owner`, `lamports`, `data_len`.
+
+## Your own account types
+
+Lay the data out as a `#[repr(C)]` struct and view it in place:
+
+```rust
+#[repr(C)]
+struct Counter { authority: [u8; 32], count: u64 }
+
+let c = Counter::at(data(counter));       // &mut Counter over the data
+c.count += 1;                             // checked: overflow aborts
+```
+
+`Counter::SIZE` is its size, for `has_data` and for creating the account.
+Describe the same struct in idl.json (`"layout": "c"`) so clients can read
+it.
