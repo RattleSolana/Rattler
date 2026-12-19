@@ -10,7 +10,12 @@ a TypeScript client.
 ```console
 rattle client                      # target/client/<name>.ts
 rattle client --idl x.json --out src/x.ts
+rattle idl --format anchor > anchor-idl.json
 ```
+
+`rattle idl --format anchor` gives the IDL in Anchor's format (spec
+0.1.0), from the compiler, with the program's address from its keypair:
+for Codama, Anchor's TypeScript client, and the tools built on them.
 
 ## The client
 

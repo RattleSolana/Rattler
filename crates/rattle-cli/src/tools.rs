@@ -1,4 +1,4 @@
-//! The smaller commands: `keys`, `idl`, `clean` and `doctor`.
+//! The smaller commands: `keys`, `idl`, `fmt`, `clean` and `doctor`.
 
 use crate::project::Project;
 use crate::Opts;
@@ -18,21 +18,104 @@ pub fn keys(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `rattle idl`: builds, then prints the IDL (or writes it with --out).
+/// `rattle idl`: builds, then prints the IDL (or writes it with --out);
+/// `--format anchor` gives it in Anchor's IDL format instead, from the
+/// compiler, with the program's address from its keypair.
 pub fn idl(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["out"], &[])?;
+    let o = Opts::parse(args, &["out", "format"], &[])?;
     let project = Project::here()?;
     crate::compile::build(&project, true)?;
-    let path = project.idl_path();
-    let text = std::fs::read_to_string(&path).map_err(|_| {
-        "this program has no IDL: declare its instructions (#[instruction(N)] with #[accounts]) or keep an idl.json".to_string()
-    })?;
+    let text = match o.get("format").unwrap_or("rattle") {
+        "rattle" => {
+            let path = project.idl_path();
+            std::fs::read_to_string(&path).map_err(|_| {
+                "this program has no IDL: declare its instructions (#[instruction(N)] with #[accounts]) or keep an idl.json".to_string()
+            })?
+        }
+        "anchor" => {
+            if project.idl_source().exists() {
+                return Err("--format anchor needs the IDL the compiler writes from the program's declarations, not a kept idl.json".into());
+            }
+            let id = crate::deploy::read_keypair(&project.keypair_path())?.pubkey();
+            let mut json = rattle_build::anchor_idl(&project.source, &project.name, &id.to_string())?;
+            if !json.ends_with('\n') {
+                json.push('\n');
+            }
+            json
+        }
+        other => return Err(format!("unknown IDL format `{other}`: rattle or anchor")),
+    };
     match o.get("out") {
         Some(out) => {
             std::fs::write(out, &text).map_err(|e| format!("can't write {out}: {e}"))?;
             println!("wrote {out}");
         }
         None => print!("{text}"),
+    }
+    Ok(())
+}
+
+/// `rattle fmt`: formats the project's .rt files (or the ones named) in
+/// place, as `rattle-svm fmt` does; `--check` lists those that aren't
+/// formatted and fails; `--stdin` formats standard input to standard
+/// output, for editors.
+pub fn fmt(args: &[String]) -> Result<(), String> {
+    let o = Opts::parse(args, &[], &["check", "stdin"])?;
+    if o.has("stdin") {
+        if !o.positional.is_empty() || o.has("check") {
+            return Err("--stdin formats standard input: no files, no --check".into());
+        }
+        let mut src = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut src).map_err(|e| format!("can't read standard input: {e}"))?;
+        let out = rattle_build::format(&src).ok_or("an unterminated string or comment; not formatted")?;
+        print!("{out}");
+        return Ok(());
+    }
+    let files: Vec<std::path::PathBuf> = if o.positional.is_empty() {
+        let project = Project::here()?;
+        let mut found = vec![];
+        rattle_files(&project.root, &mut found)?;
+        found.sort();
+        found
+    } else {
+        o.positional.iter().map(std::path::PathBuf::from).collect()
+    };
+    let mut unformatted = vec![];
+    for path in &files {
+        let shown = crate::style::shown(path);
+        let src = std::fs::read_to_string(path).map_err(|e| format!("can't read {shown}: {e}"))?;
+        let out = rattle_build::format(&src).ok_or(format!("{shown}: an unterminated string or comment; not formatted"))?;
+        if out == src {
+            continue;
+        }
+        if o.has("check") {
+            println!("{shown}");
+            unformatted.push(shown);
+        } else {
+            std::fs::write(path, out).map_err(|e| format!("can't write {shown}: {e}"))?;
+            println!("formatted {shown}");
+        }
+    }
+    if !unformatted.is_empty() {
+        return Err(format!("{} not formatted: `rattle fmt` formats them", if unformatted.len() == 1 { "1 file".to_string() } else { format!("{} files", unformatted.len()) }));
+    }
+    Ok(())
+}
+
+/// The .rt files under `dir`, skipping build output and dependencies.
+fn rattle_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("can't read {}: {e}", dir.display()))?;
+    for e in entries.flatten() {
+        let p = e.path();
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if p.is_dir() {
+            if !name.starts_with('.') && name != "target" && name != "node_modules" {
+                rattle_files(&p, out)?;
+            }
+        } else if name.ends_with(".rt") {
+            out.push(p);
+        }
     }
     Ok(())
 }

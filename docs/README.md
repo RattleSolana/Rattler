@@ -57,8 +57,8 @@ Rattler is the framework for writing Solana programs in Rattle: the
 ## The commands
 
 `rattle help` lists them: `new`, `build`, `test`, `bench`, `deploy`,
-`upgrade`, `verify`, `authority`, `client`, `idl`, `keys`, `clean`,
-`doctor`. A mistyped command
+`upgrade`, `verify`, `authority`, `client`, `idl`, `fmt`, `lsp`, `keys`,
+`clean`, `doctor`. A mistyped command
 gets a suggestion.
 
 Rattler is young and unaudited: use it on devnet, and read the

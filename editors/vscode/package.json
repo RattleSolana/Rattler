@@ -1,7 +1,7 @@
 {
   "name": "rattle",
   "displayName": "Rattle",
-  "description": "Rattle (.rt) for Solana programs: highlighting, snippets, and `rattle build` errors as problems",
+  "description": "Rattle (.rt) for Solana programs: highlighting, snippets, diagnostics as you type, hover, go to definition, formatting, and `rattle build` errors as problems",
   "version": "0.2.0",
   "publisher": "rattlesolana",
   "license": "Apache-2.0",
@@ -18,7 +18,8 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
-    "workspaceContains:**/Rattle.toml"
+    "workspaceContains:**/Rattle.toml",
+    "onLanguage:rattle"
   ],
   "contributes": {
     "languages": [
@@ -105,12 +106,23 @@
           "type": "string",
           "default": "rattle",
           "description": "The rattle tool to run: a name on PATH or a full path."
+        },
+        "rattle.languageServer": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the language server (`rattle lsp`) for diagnostics as you type, hover and go to definition. Changes apply after a reload."
         }
+      }
+    },
+    "configurationDefaults": {
+      "[rattle]": {
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "rattlesolana.rattle"
       }
     }
   },
   "scripts": {
-    "test": "vscode-tmgrammar-test test/*.rt && node test/problem-matcher.test.mjs && node test/all-sources.test.mjs",
+    "test": "vscode-tmgrammar-test test/*.rt && node test/problem-matcher.test.mjs && node test/all-sources.test.mjs && node test/extension.test.mjs",
     "package": "npx --yes @vscode/vsce@3.9.2 package --no-dependencies"
   },
   "devDependencies": {

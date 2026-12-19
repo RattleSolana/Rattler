@@ -4,6 +4,15 @@
 
 ### Added
 
+* `rattle lsp`: the compiler's language server, with Rattler's standard
+  library built in (its files open as `rattle-std:` documents): errors as
+  you type, hover, go to definition. `rattle fmt` formats the project's
+  `.rt` files (`--check` to list the unformatted ones, `--stdin` for
+  editors). The VS Code extension uses both: diagnostics, hover and
+  definitions from `rattle lsp`, and **Format Document** and format on
+  save from `rattle fmt`.
+* `rattle idl --format anchor`: the IDL in Anchor's format (spec 0.1.0),
+  from the compiler, for Codama and Anchor's client generators.
 * `rattle new --template blank`: the start of a program built from
   requirements, with every piece wired together and passing around a
   small example. It has `spec.md` (requirements with ids the code and

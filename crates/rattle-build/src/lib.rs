@@ -6,6 +6,10 @@ pub mod idl;
 
 use std::path::Path;
 
+/// The compiler, for what Rattler serves from it directly (the language
+/// server).
+pub use rattle_svm;
+
 /// The standard library, built in: a program's `mod rattle;` finds these
 /// files when there's no `rattle` folder next to its root file.
 pub const STD: &[(&str, &str)] = &[
@@ -62,6 +66,30 @@ pub fn compile(source: &Path) -> Result<Vec<u8>, String> {
 pub fn declared_idl(source: &Path, name: &str) -> Result<String, String> {
     let (root_name, src) = root(source)?;
     rattle_svm::idl_files(&root_name, &src, &mut reader(source), name).map_err(|e| render(&root_name, e))
+}
+
+/// The standard library's files, by name (`mod.rt`, `cpi.rt`, ...).
+pub fn std_files() -> &'static [(&'static str, &'static str)] {
+    STD
+}
+
+/// A standard library file's text.
+pub fn std_file(name: &str) -> Option<&'static str> {
+    STD.iter().find(|(f, _)| *f == name).map(|(_, t)| *t)
+}
+
+/// The program's interface in Anchor's IDL format (spec 0.1.0), for
+/// Codama and Anchor's client generators; `address` is the program's
+/// address, base58.
+pub fn anchor_idl(source: &Path, name: &str, address: &str) -> Result<String, String> {
+    let (root_name, src) = root(source)?;
+    rattle_svm::anchor_idl_files(&root_name, &src, &mut reader(source), name, address).map_err(|e| render(&root_name, e))
+}
+
+/// `src` formatted as `rattle-svm fmt` formats it; None if it doesn't
+/// parse.
+pub fn format(src: &str) -> Option<String> {
+    rattle_svm::fmt::format(src)
 }
 
 /// The compiler this build of Rattler uses: the Rattle-Svm commit the

@@ -55,7 +55,9 @@ rattle client                         # target/client/my-amm.ts
 | `rattle authority show\|transfer --to <address>\|make-immutable` | who can upgrade a deployed program; hand that on or give it up, with the program's address typed back to confirm ([going to mainnet](docs/going-to-mainnet.md)) |
 | `rattle client` | a TypeScript client for `@solana/web3.js` from the IDL |
 | `rattle upgrade --cluster devnet --keypair payer.json` | like deploy, but refuses a program that isn't deployed yet |
-| `rattle idl [--out file]` | builds, then prints (or writes) the IDL |
+| `rattle idl [--format anchor] [--out file]` | builds, then prints (or writes) the IDL; `--format anchor` in Anchor's format, for Codama and Anchor's client generators |
+| `rattle fmt [--check]` | formats the project's `.rt` files |
+| `rattle lsp` | the language server for editors: errors as you type, hover, go to definition (the VS Code extension runs it) |
 | `rattle keys` | the program's id |
 | `rattle clean [--all]` | removes build output, keeping the program keypair (its address) |
 | `rattle doctor` | checks cargo, rustc, node and the Solana CLI |

@@ -22,8 +22,10 @@ on your PATH. `rattle test` still needs Rust: the tests are a Rust crate.
 
 ### Your editor
 
-`editors/vscode/` is a VS Code extension: highlighting, snippets, and
-build errors in the Problems panel. Each
+`editors/vscode/` is a VS Code extension: highlighting, snippets, errors
+as you type, hover, go to definition, format on save (`rattle fmt`), and
+build errors in the Problems panel. Other editors can run `rattle lsp`, a
+language server on standard input and output. Each
 [release](https://github.com/RattleSolana/Rattler/releases) attaches it as a
 `.vsix`: install it with **Extensions: Install from VSIX...**.
 

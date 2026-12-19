@@ -20,7 +20,18 @@ Editor support for Rattle (`.rt`), the language of
   { "label": "rattle build", "type": "shell", "command": "rattle build", "problemMatcher": "$rattle" }
   ```
 
-The `rattle` tool must be on your PATH, or set `rattle.path` to it.
+* **As you type:** `rattle lsp`, the compiler's language server with
+  Rattler's standard library, reports errors in the open file without a
+  build, shows a declaration's doc comment and type on hover, and goes to
+  a definition (one in the standard library, which is built into
+  `rattle`, opens read-only). Set `rattle.languageServer` to `false` to
+  turn it off.
+* **Formatting:** **Format Document** runs `rattle fmt --stdin`, and
+  `.rt` files are formatted on save (`editor.formatOnSave` for
+  `[rattle]`; set it to `false` to stop).
+
+The `rattle` tool (0.2.0 or later for the language server and
+formatting) must be on your PATH, or set `rattle.path` to it.
 
 ## Installing
 
@@ -37,6 +48,8 @@ code --install-extension rattle-0.2.0.vsix
 
 ```sh
 npm ci
-npm test          # grammar assertions (test/syntax.rt), the problem matcher, every .rt in the repository
+npm test          # grammar assertions (test/syntax.rt), the problem matcher, every .rt in the
+                  # repository, and the extension against a stand-in rattle
+RATTLE=../../target/release/rattle node test/extension.test.mjs   # against a real one
 npm run package   # rattle-<version>.vsix
 ```

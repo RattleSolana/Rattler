@@ -5,6 +5,7 @@
 //! deploys, byte-for-byte verification and client generation.
 
 mod authority;
+mod lsp;
 mod bench;
 mod client;
 mod compile;
@@ -54,8 +55,16 @@ COMMANDS:
                     --i-know-this-is-mainnet
     client [--idl <file>] [--out <file>]
                     Generate a TypeScript client from the IDL
-    idl [--out <file>]
-                    Build, then print the program's IDL (or write it)
+    idl [--format rattle|anchor] [--out <file>]
+                    Build, then print the program's IDL (or write it);
+                    --format anchor: Anchor's IDL format (spec 0.1.0), for
+                    Codama and Anchor's client generators
+    fmt [--check] [<file.rt>..]
+                    Format the project's .rt files (or these) in place;
+                    --check lists the unformatted ones and fails;
+                    --stdin formats standard input to standard output
+    lsp             The language server, on standard input and output, for
+                    editors: diagnostics, hover, go to definition
     keys            Show the program's id
     clean [--all]   Remove build output (keeps the program keypair);
                     --all also removes the tests' build folder
@@ -114,6 +123,8 @@ fn run() -> ExitCode {
         Some("client") => client::run(&args[1..]),
         Some("upgrade") => deploy::upgrade(&args[1..]),
         Some("idl") => tools::idl(&args[1..]),
+        Some("fmt") => tools::fmt(&args[1..]),
+        Some("lsp") => lsp::run(&args[1..]),
         Some("keys") => tools::keys(&args[1..]),
         Some("clean") => tools::clean(&args[1..]),
         Some("doctor") => tools::doctor(&args[1..]),
@@ -131,7 +142,7 @@ fn run() -> ExitCode {
     }
 }
 
-const COMMANDS: [&str; 14] = ["new", "build", "test", "bench", "deploy", "upgrade", "verify", "authority", "client", "idl", "keys", "clean", "doctor", "help"];
+const COMMANDS: [&str; 16] = ["new", "build", "test", "bench", "deploy", "upgrade", "verify", "authority", "client", "idl", "fmt", "lsp", "keys", "clean", "doctor", "help"];
 
 /// The command closest to a mistyped one, if it's close enough to be a typo.
 fn closest(typed: &str) -> Option<&'static str> {
