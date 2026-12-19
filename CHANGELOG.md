@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* Docs: a [five-minute tutorial](docs/tutorial.md) with real output (new,
+  a mistake the compiler catches, a test, the IDL and client, devnet deploy
+  and verify), and a new guide index. `rattle client` and `rattle doctor`
+  print paths relative to where you are.
+
 * The `token` and `amm` templates now declare their accounts and
   instructions and name their errors in `#[error]` enums, like the others:
   the compiler writes their IDLs, so they no longer keep an `idl.json`, and

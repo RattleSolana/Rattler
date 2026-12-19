@@ -100,7 +100,7 @@ pub fn doctor(args: &[String]) -> Result<(), String> {
         }
     }
     match Project::here() {
-        Ok(p) => println!("{} project `{}` ({})", crate::style::ok("ok"), p.name, p.source.display()),
+        Ok(p) => println!("{} project `{}` ({})", crate::style::ok("ok"), p.name, crate::style::shown(&p.source)),
         Err(_) => println!("{} not inside a project (that's fine outside one)", crate::style::warn("note")),
     }
     if missing_required { Err("a required tool is missing".into()) } else { Ok(()) }

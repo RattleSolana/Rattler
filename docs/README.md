@@ -1,12 +1,56 @@
 # The Rattler guide
 
-1. [Getting started](getting-started.md): install, new, build, test, deploy, verify.
-2. [Accounts](accounts.md)
-3. [Program addresses](pdas.md)
-4. [Calling other programs, and tokens](cpi-and-tokens.md)
-5. [Testing](testing.md)
-6. [Deploying and verifying](deploying-and-verifying.md)
-7. [Clients and the IDL](clients.md)
-8. [Framework and compiler](framework-vs-compiler.md): what's where, and why.
+Rattler is the framework for writing Solana programs in Rattle: the
+`rattle` tool, a standard library, TypeScript clients and templates, on the
+[Rattle-Svm](https://github.com/RattleSolana/Rattle-Svm) compiler.
 
-The standard library's modules are described in [std/README.md](../std/README.md).
+## Start here
+
+* **[Tutorial: a program in five minutes](tutorial.md).** A counter, a new
+  instruction and its test, a client, then devnet and byte-for-byte
+  verification, with the real output of each step.
+* **[Getting started](getting-started.md).** Installing, the project
+  layout, and each command in turn.
+
+## Writing programs
+
+| | |
+|---|---|
+| [Accounts](accounts.md) | declaring accounts and what the compiler checks; reading and writing account data |
+| [Program addresses](pdas.md) | seeds, finding and checking addresses, signing with them |
+| [Calling other programs, and tokens](cpi-and-tokens.md) | the system program, SPL Token and Token-2022, associated token accounts, sysvars |
+| [The standard library](../std/README.md) | each module of `mod rattle;` |
+
+## Shipping them
+
+| | |
+|---|---|
+| [Testing](testing.md) | tests in Solana's VM with litesvm, and attack tests |
+| [Deploying and verifying](deploying-and-verifying.md) | devnet, upgrades, and proving a deployed program is your source |
+| [Clients and the IDL](clients.md) | the IDL the compiler writes, and the TypeScript client made from it |
+
+## Background
+
+* [Framework and compiler](framework-vs-compiler.md): what lives in
+  Rattler, what in the compiler, and why.
+
+## The templates
+
+`rattle new <name> --template <t>` makes each of these, with its tests:
+
+| Template | Shows |
+|---|---|
+| `counter` | declared accounts and instructions, an `#[error]` enum, the IDL |
+| `token` | an SPL token whose mint authority is a program address |
+| `amm` | a constant-product pool: vaults, signed transfers, rounding in the pool's favour |
+| `escrow` | a token swap between two people, through a vault the program owns; attack tests |
+| `vault` | SOL that unlocks at a time, from the clock sysvar; attack tests |
+
+## The commands
+
+`rattle help` lists them: `new`, `build`, `test`, `deploy`, `upgrade`,
+`verify`, `client`, `idl`, `keys`, `clean`, `doctor`. A mistyped command
+gets a suggestion.
+
+Rattler is young and unaudited: use it on devnet, and read the
+[README](../README.md#status)'s status first.

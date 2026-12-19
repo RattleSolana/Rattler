@@ -30,7 +30,7 @@ rattle verify <program-id> --cluster devnet
 rattle client                         # target/client/my-amm.ts
 ```
 
-**Start with the [guide](docs/README.md).**
+**Start with the [five-minute tutorial](docs/tutorial.md)**, then the [guide](docs/README.md).
 
 ## What's here
 

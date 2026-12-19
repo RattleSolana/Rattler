@@ -15,6 +15,10 @@ If the program already exists, `rattle deploy` upgrades it instead, growing
 its account first if the new program is bigger. Only its upgrade authority
 can.
 
+`rattle upgrade` (same options) does only that: it refuses a program that
+isn't deployed yet, so a mistyped cluster or keypair can't deploy a second
+copy by accident.
+
 * `--cluster`: `devnet`, `testnet`, `localnet`, or an RPC URL.
 * `--program-keypair <file>`: deploy at another address.
 * Mainnet is refused unless you add `--i-know-this-is-mainnet`. Rattle is

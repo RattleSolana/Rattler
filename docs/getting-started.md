@@ -1,6 +1,7 @@
 # Getting started
 
-Five minutes from nothing to a program on devnet.
+Five minutes from nothing to a program on devnet. For the same, step by
+step with real output, see the [tutorial](tutorial.md).
 
 ## Install
 

@@ -236,7 +236,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     std::fs::write(&out_path, typescript(&idl)).map_err(|e| format!("can't write {}: {e}", out_path.display()))?;
-    println!("wrote {} ({} instructions, {} account types, {} errors)", out_path.display(), idl.instructions.len(), idl.accounts.len(), idl.errors.len());
+    let n = |count: usize, what: &str| format!("{count} {what}{}", if count == 1 { "" } else { "s" });
+    println!(
+        "wrote {} ({}, {}, {})",
+        crate::style::shown(&out_path),
+        n(idl.instructions.len(), "instruction"),
+        n(idl.accounts.len(), "account type"),
+        n(idl.errors.len(), "error")
+    );
     Ok(())
 }
 

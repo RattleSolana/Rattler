@@ -28,3 +28,12 @@ pub fn bad(s: &str) -> String {
 pub fn error(s: &str) -> String {
     paint("1;31", s, true)
 }
+
+/// A path as the user would type it: relative to the current directory
+/// when it's inside it.
+pub fn shown(p: &std::path::Path) -> String {
+    std::env::current_dir()
+        .ok()
+        .and_then(|cwd| p.strip_prefix(cwd).ok().map(|r| r.display().to_string()))
+        .unwrap_or_else(|| p.display().to_string())
+}
