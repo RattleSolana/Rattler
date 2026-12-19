@@ -6,8 +6,10 @@
 //! admin adds and removes liquidity; anyone swaps, paying a 0.3% fee that
 //! stays in the pool. Every rounding favours the pool.
 //!
-//! The pool lives at the program address ("pool", mint a, mint b): one
-//! pool per pair of mints, in that order. Its authority is at
+//! The pool lives at the program address ("pool", admin, mint a, mint b):
+//! one pool per admin and pair of mints, in that order. The admin is in
+//! the address so no one can take a pair's pool first: with only the
+//! mints, whoever created it would own the pair. Its authority is at
 //! ("authority", pool).
 //!
 //! The accounts and instructions are declared: the compiler checks
@@ -56,8 +58,8 @@ struct Create {
     #[signer]
     #[writable]
     admin: Account,
-    // One pool per pair of mints, in this order.
-    #[seeds("pool", mint_a, mint_b)]
+    // One pool per admin and pair of mints, in this order.
+    #[seeds("pool", admin, mint_a, mint_b)]
     #[writable]
     pool: Account,
     // The pool's authority: a program address only this program signs for.
@@ -96,10 +98,11 @@ fn create(a: &Create) -> u64 {
     // Creating the pool fails if it exists. The pool signs for it: its
     // seeds and the bump the compiler found.
     pda::seed(0, "pool".as_ptr(), 4);
-    pda::seed(1, key(mint_a), 32);
-    pda::seed(2, key(mint_b), 32);
-    pda::with_bump(3, a.pool_bump as u8);
-    let status = create_or_adopt(admin, pool, system, 8 + Pool::SIZE, program, 4);
+    pda::seed(1, key(admin), 32);
+    pda::seed(2, key(mint_a), 32);
+    pda::seed(3, key(mint_b), 32);
+    pda::with_bump(4, a.pool_bump as u8);
+    let status = create_or_adopt(admin, pool, system, 8 + Pool::SIZE, program, 5);
     if status != 0 {
         return status;
     }

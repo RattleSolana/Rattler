@@ -74,16 +74,24 @@ impl T {
         for m in [mint_a, mint_b] {
             svm.set_account(m, Account { lamports: 1_000_000_000, data: mint_data(&harness::address()), owner: token(), executable: false, rent_epoch: 0 }).unwrap();
         }
-        let pool = Address::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &id).0;
-        let authority = Address::find_program_address(&[b"authority", pool.as_ref()], &id).0;
-        let ata = |owner: &Address, mint: &Address| Address::find_program_address(&[owner.as_ref(), token().as_ref(), mint.as_ref()], &ata_program()).0;
-        let (vault_a, vault_b) = (ata(&authority, &mint_a), ata(&authority, &mint_b));
         let (admin_a, admin_b) = (harness::address(), harness::address());
-        let mut t = T { svm, id, admin, mint_a, mint_b, pool, authority, vault_a, vault_b, admin_a, admin_b };
+        let z = Address::default();
+        let mut t = T { svm, id, admin, mint_a, mint_b, pool: z, authority: z, vault_a: z, vault_b: z, admin_a, admin_b };
+        t.locate();
         let owner = t.admin.pubkey();
         t.token_account(admin_a, mint_a, owner, 1_000_000);
         t.token_account(admin_b, mint_b, owner, 1_000_000);
         t
+    }
+
+    /// The pool's address for this admin and these mints, and its
+    /// authority's and vaults'.
+    fn locate(&mut self) {
+        let (id, admin, a, b) = (self.id, self.admin.pubkey(), self.mint_a, self.mint_b);
+        self.pool = Address::find_program_address(&[b"pool", admin.as_ref(), a.as_ref(), b.as_ref()], &id).0;
+        self.authority = Address::find_program_address(&[b"authority", self.pool.as_ref()], &id).0;
+        let ata = |owner: &Address, mint: &Address| Address::find_program_address(&[owner.as_ref(), token().as_ref(), mint.as_ref()], &ata_program()).0;
+        (self.vault_a, self.vault_b) = (ata(&self.authority, &a), ata(&self.authority, &b));
     }
 
     fn token_account(&mut self, at: Address, mint: Address, owner: Address, amount: u64) {
@@ -279,8 +287,7 @@ fn attack_a_token_account_as_a_mint() {
     // as mint B. Its fields would read as a forged mint.
     let fake_mint = t.admin_a;
     t.mint_b = fake_mint;
-    t.pool = Address::find_program_address(&[b"pool", t.mint_a.as_ref(), fake_mint.as_ref()], &t.id).0;
-    t.authority = Address::find_program_address(&[b"authority", t.pool.as_ref()], &t.id).0;
+    t.locate();
     let err = t.create().unwrap_err();
     assert!(err.contains("Custom(2011)") && err.contains("mint_b"), "{err}");
 }
@@ -324,8 +331,7 @@ fn attack_a_multisig_as_a_mint() {
     let fake = harness::address();
     t.svm.set_account(fake, Account { lamports: 1_000_000_000, data: token_2022_multisig(1), owner: token_2022(), executable: false, rent_epoch: 0 }).unwrap();
     t.mint_b = fake;
-    t.pool = Address::find_program_address(&[b"pool", t.mint_a.as_ref(), fake.as_ref()], &t.id).0;
-    t.authority = Address::find_program_address(&[b"authority", t.pool.as_ref()], &t.id).0;
+    t.locate();
     let err = t.create().unwrap_err();
     assert!(err.contains("Custom(2011)") && err.contains("mint_b"), "{err}");
 }
@@ -356,4 +362,24 @@ fn attack_prefund_the_pool_and_vault_addresses() {
     assert_eq!(t.svm.get_account(&t.pool).unwrap().owner, t.id);
     t.deposit(1_000, 2_000).unwrap();
     assert_eq!((amount(&t.svm, &t.vault_a), amount(&t.svm, &t.vault_b)), (1_000, 2_000));
+}
+
+/// The pool's address was ("pool", mint_a, mint_b): whoever created a
+/// pair's pool first owned it, and only its admin can add or take out
+/// liquidity, so an attacker could take every pair's canonical pool. The
+/// admin is in the seeds now: each admin has their own pool per pair.
+#[test]
+fn attack_take_a_mint_pairs_pool_first() {
+    let mut t = T::new();
+    let admin = t.admin.insecure_clone();
+    t.admin = harness::keypair();
+    t.svm.airdrop(&t.admin.pubkey(), 10_000_000_000).unwrap();
+    t.locate();
+    t.create().unwrap();
+    t.admin = admin;
+    t.locate();
+    t.create().unwrap();
+    let p = t.svm.get_account(&t.pool).unwrap().data;
+    assert_eq!(&p[8..40], t.admin.pubkey().as_ref());
+    t.deposit(1_000, 1_000).unwrap();
 }

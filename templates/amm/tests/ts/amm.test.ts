@@ -21,7 +21,7 @@ test("deposit, then swap at the pool's price", () => {
   putMint(svm, mintB, Keypair.generate().publicKey);
 
   // The pool and its authority are program addresses; the vaults are the authority's associated accounts.
-  const [pool] = findPoolAddress(programId, { mintA, mintB });
+  const [pool] = findPoolAddress(programId, { admin: admin.publicKey, mintA, mintB });
   const [authority] = findAuthorityAddress(programId, { pool });
   const [vaultA, vaultB] = [ata(authority, mintA), ata(authority, mintB)];
   const made = send(svm, create(programId, { admin: admin.publicKey, mintA, mintB, vaultA, vaultB }, {}), [admin]);

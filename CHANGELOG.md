@@ -4,6 +4,12 @@
 
 ### Security
 
+* `amm` template: the pool's address was ("pool", mint_a, mint_b), so
+  whoever created a pair's pool first owned it, and only that admin can
+  add or remove liquidity: an attacker could take every pair's canonical
+  pool. The admin is in the seeds now, ("pool", admin, mint_a, mint_b),
+  as in `staking`; clients pass the admin to `findPoolAddress`. From an
+  independent re-check.
 * Every template could be blocked by anyone sending lamports to an
   address before the program created an account there: the system
   program refuses to create an account that has lamports, for good. In
