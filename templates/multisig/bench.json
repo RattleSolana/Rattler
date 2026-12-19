@@ -7,24 +7,24 @@
       "min": 470
     },
     "create": {
-      "calls": 14,
-      "max": 10952,
-      "median": 5294,
-      "min": 4684
+      "calls": 16,
+      "max": 11029,
+      "median": 5371,
+      "min": 4761
     },
     "execute": {
-      "calls": 2,
+      "calls": 3,
       "max": 7682,
       "median": 6182,
-      "min": 6182
+      "min": 4682
     },
     "propose": {
-      "calls": 11,
-      "max": 13808,
-      "median": 10808,
-      "min": 7702
+      "calls": 12,
+      "max": 13885,
+      "median": 10885,
+      "min": 7779
     }
   },
   "program": "{{name}}",
-  "size": 52776
+  "size": 53936
 }

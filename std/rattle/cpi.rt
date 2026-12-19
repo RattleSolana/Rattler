@@ -45,6 +45,10 @@ pub const MAX_ACCOUNTS: u64 = 12;
 /// account isn't the program it should be.
 pub const WRONG_PROGRAM: u64 = 0xffff_0001;
 
+/// The status `create_or_adopt` returns for an account that already has
+/// data or an owner other than the system program: created already.
+pub const ACCOUNT_IN_USE: u64 = 0xffff_0002;
+
 // ------------------------------------------------------------ program ids
 
 /// The system program's id.
@@ -163,6 +167,60 @@ pub fn system_create_account(payer: &Account, new: &Account, system: &Account, l
     info(1, new);
     info(2, system);
     call(system_program_id(), 2, 52, 3, n_seeds)
+}
+
+/// Gives `new` `space` bytes, owned by the program whose id is at `owner`,
+/// with `new` signing (a real signature, or seeds 0..n_seeds).
+fn system_allocate_assign(new: &Account, system: &Account, space: u64, owner: u64, n_seeds: u64) -> u64 {
+    store_u32(DATA, 8);
+    store_u64(DATA + 4, space);
+    meta_of(0, new, true, true);
+    info(0, new);
+    info(1, system);
+    let status = call(system_program_id(), 1, 12, 2, n_seeds);
+    if status != 0 {
+        return status;
+    }
+    store_u32(DATA, 1);
+    memcpy(DATA + 4, owner, 32);
+    meta_of(0, new, true, true);
+    info(0, new);
+    info(1, system);
+    call(system_program_id(), 1, 36, 2, n_seeds)
+}
+
+/// Creates `new`, rent-exempt with `space` bytes and owned by the program
+/// whose id is at `owner`, paid by `payer`; `n_seeds` as for
+/// `system_create_account`.
+///
+/// Use it rather than `system_create_account` for any address someone
+/// else can work out, such as a program address: anyone can send lamports
+/// there first, and the system program then refuses to create an account
+/// that has lamports, for good. This tops such an account up to the rent
+/// minimum (if it's short), then allocates and assigns it, so it ends the
+/// same as a created one; the lamports sent stay in it. An account that
+/// already has data or another owner was created already:
+/// ACCOUNT_IN_USE.
+pub fn create_or_adopt(payer: &Account, new: &Account, system: &Account, space: u64, owner: u64, n_seeds: u64) -> u64 {
+    if !is_program(system, system_program_id()) {
+        return WRONG_PROGRAM;
+    }
+    let rent = rent_exempt(space);
+    if new.lamports == 0 {
+        return system_create_account(payer, new, system, rent, space, owner, n_seeds);
+    }
+    if new.data_len != 0 || !key_eq(new.owner.as_ptr(), system_program_id()) {
+        return ACCOUNT_IN_USE;
+    }
+    if new.lamports < rent {
+        // The payer signs this one itself; seeds 0..n_seeds stay set for
+        // the calls after it.
+        let status = system_transfer(payer, new, system, rent - new.lamports, 0);
+        if status != 0 {
+            return status;
+        }
+    }
+    system_allocate_assign(new, system, space, owner, n_seeds)
 }
 
 // -------------------------------------------------------------- SPL Token

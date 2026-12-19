@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Security
+
+* Every template could be blocked by anyone sending lamports to an
+  address before the program created an account there: the system
+  program refuses to create an account that has lamports, for good. In
+  `multisig`, prefunding the next proposal's address (about 0.0009 SOL)
+  stopped every proposal after it, locking the vault; in `vault`,
+  `staking` and `escrow` it blocked an owner's vault, a pool, a stake or
+  an escrow id. The standard library's new `cpi::create_or_adopt` tops
+  such an account up to rent, allocates and assigns it instead, and every
+  template creates its accounts with it; each create path has a prefund
+  attack test. (The associated token program already handles this for
+  token accounts.) Found by an independent review.
+
 ### Fixed
 
 * A program with a signed integer (`i8`..`i128`) or an array field

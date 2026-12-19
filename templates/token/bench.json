@@ -1,21 +1,21 @@
 {
   "instructions": {
     "create": {
-      "calls": 7,
-      "max": 24431,
-      "median": 12431,
-      "min": 10931
+      "calls": 8,
+      "max": 24583,
+      "median": 12583,
+      "min": 11083
     },
     "mint": {
-      "calls": 2,
-      "max": 11557,
-      "median": 7057,
+      "calls": 3,
+      "max": 16057,
+      "median": 11557,
       "min": 7057
     },
     "open": {
-      "calls": 6,
+      "calls": 7,
       "max": 22031,
-      "median": 19031,
+      "median": 20531,
       "min": 17531
     },
     "transfer": {
@@ -26,5 +26,5 @@
     }
   },
   "program": "{{name}}",
-  "size": 54960
+  "size": 56584
 }

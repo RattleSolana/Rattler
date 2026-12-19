@@ -96,7 +96,7 @@ another type can't be passed as a `T`, whatever its size. A handler that
 creates the account itself writes it:
 
 ```rust
-system_create_account(payer, counter, system, rent_exempt(8 + Counter::SIZE), 8 + Counter::SIZE, a.program_id, 0);
+create_or_adopt(payer, counter, system, 8 + Counter::SIZE, a.program_id, 0);
 set_discriminator(counter, "account:Counter");
 let c = Counter::at(typed_data(counter));   // the Counter, after the 8 bytes
 ```
@@ -114,7 +114,7 @@ with `adopt`:
 ```rust
 let payer = adopt(a.payer as u64);            // an Account field
 let pool = adopt(a.pool_info as u64);          // an Account<T> field's header
-system_create_account(payer, ..., a.program_id, 0);
+create_or_adopt(payer, ..., a.program_id, 0);
 ```
 
 Adopt the accounts before any call that could resize one (it records each

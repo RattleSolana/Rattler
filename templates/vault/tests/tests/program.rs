@@ -202,3 +202,25 @@ fn attack_an_account_of_another_type() {
     let err = t.withdraw(&o, t.vault, 1, clock()).unwrap_err();
     assert!(err.contains("Custom(2007)"), "{err}");
 }
+
+/// Anyone can send lamports to an owner's vault address first, which would
+/// make the system program refuse to create it, forever: the vault is
+/// still opened, and the lamports sent stay in it, the owner's.
+#[test]
+fn attack_prefund_the_vault_address() {
+    let mut svm = LiteSVM::new().with_mainnet_features();
+    let id = harness::address();
+    harness::add_program(&mut svm, id);
+    let owner = harness::keypair();
+    svm.airdrop(&owner.pubkey(), 10_000_000_000).unwrap();
+    let vault = Address::find_program_address(&[b"vault", owner.pubkey().as_ref()], &id).0;
+    svm.airdrop(&vault, 1_000_000).unwrap();
+    let mut t = T { svm, id, owner, vault };
+    t.set_time(UNLOCK - 1000);
+    let o = t.owner.insecure_clone();
+    t.send(ix_data(0, UNLOCK), t.open_accounts(t.vault), &[&o]).unwrap();
+    assert_eq!(t.svm.get_account(&t.vault).unwrap().owner, t.id);
+    t.send(ix_data(1, 2_000_000_000), vec![AccountMeta::new(o.pubkey(), true), AccountMeta::new(t.vault, false), AccountMeta::new_readonly(system(), false)], &[&o]).unwrap();
+    t.set_time(UNLOCK);
+    t.withdraw(&o, t.vault, 2_000_000_000, clock()).unwrap();
+}

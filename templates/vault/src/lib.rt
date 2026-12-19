@@ -62,7 +62,7 @@ fn open(a: &Open, unlock_at: u64) -> u64 {
     pda::seed(1, key(owner), 32);
     pda::with_bump(2, a.vault_bump as u8);
     // Fails if the vault exists: one per owner.
-    let status = system_create_account(owner, vault, system, rent_exempt(8 + Vault::SIZE), 8 + Vault::SIZE, a.program_id, 3);
+    let status = create_or_adopt(owner, vault, system, 8 + Vault::SIZE, a.program_id, 3);
     if status != 0 {
         return status;
     }

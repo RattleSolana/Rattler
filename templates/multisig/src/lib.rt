@@ -172,7 +172,7 @@ fn create(a: &Create, id: u64, threshold: u8) -> u64 {
     pda::seed(2, USER_HEAP, 8);
     pda::with_bump(3, bump);
     let space = 8 + Multisig::SIZE;
-    let status = system_create_account(creator, multisig, system, rent_exempt(space), space, a.program_id, 4);
+    let status = create_or_adopt(creator, multisig, system, space, a.program_id, 4);
     if status != 0 {
         return status;
     }
@@ -257,7 +257,7 @@ fn propose(a: &Propose, index: u64, data_len: u8, data0: u128, data1: u128, data
     pda::seed(2, USER_HEAP, 8);
     pda::with_bump(3, a.proposal_bump as u8);
     let space = 8 + Proposal::SIZE;
-    let status = system_create_account(proposer, proposal, system, rent_exempt(space), space, a.program_id, 4);
+    let status = create_or_adopt(proposer, proposal, system, space, a.program_id, 4);
     if status != 0 {
         return status;
     }

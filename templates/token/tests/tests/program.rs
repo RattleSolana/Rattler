@@ -238,3 +238,22 @@ fn attack_create_again_to_become_the_admin() {
     assert!(t.create().is_err());
     assert_eq!(t.svm.get_account(&t.config).unwrap().data, before);
 }
+
+/// Anyone can send lamports to the config's and the mint's addresses
+/// first, which would make the system program refuse to create them,
+/// forever: they're still created.
+#[test]
+fn attack_prefund_the_config_and_mint_addresses() {
+    let mut t = T::new();
+    for a in [t.config, t.mint] {
+        t.svm.airdrop(&a, 1_000_000).unwrap();
+    }
+    t.create().unwrap();
+    let m = t.svm.get_account(&t.mint).unwrap();
+    assert_eq!((m.owner, m.data.len(), m.data[45]), (token(), 82, 1));
+    assert_eq!(t.svm.get_account(&t.config).unwrap().owner, t.id);
+    let admin = t.admin.insecure_clone();
+    let holder = t.open(&admin.pubkey());
+    t.mint_to(&admin, &holder, 5).unwrap();
+    assert_eq!(t.balance(&holder), 5);
+}

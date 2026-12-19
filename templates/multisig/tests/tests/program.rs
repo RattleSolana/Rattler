@@ -294,3 +294,24 @@ fn refuses_a_call_to_itself() {
     let err = t.propose_call(&o, 0, id, &[2], vec![]).unwrap_err();
     assert!(err.contains("error: CallsItself"), "{err}");
 }
+
+/// Anyone can send lamports to the next proposal's address (or a
+/// multisig's) first, which would make the system program refuse to
+/// create it, forever, and the next index after it never comes: still
+/// created, and the vault pays as approved.
+#[test]
+fn attack_prefund_the_next_proposals_address() {
+    let mut t = T::new(2, 1);
+    let next = t.proposal(&t.multisig, 0);
+    t.svm.airdrop(&next, 1_000_000).unwrap();
+    t.propose(0, 0).unwrap();
+    t.execute(0).unwrap();
+    assert_eq!(t.lamports(&t.recipient), SOL);
+    // A multisig's address, before it's created.
+    let creator = harness::keypair();
+    t.svm.airdrop(&creator.pubkey(), 10 * SOL).unwrap();
+    let theirs = Address::find_program_address(&[b"multisig", creator.pubkey().as_ref(), &4u64.to_le_bytes()], &t.id).0;
+    t.svm.airdrop(&theirs, 1_000_000).unwrap();
+    t.create(&creator, 4, 1, &[creator.pubkey()]).unwrap();
+    assert_eq!(t.svm.get_account(&theirs).unwrap().owner, t.id);
+}

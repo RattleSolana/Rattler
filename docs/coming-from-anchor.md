@@ -36,7 +36,7 @@ compiler, write those checks by hand, as the templates do.
 | `token::mint = m, token::authority = u`, `Account<'info, TokenAccount>` | `#[token(mint = m, authority = u)]` | Also checks initialized, not frozen (`allow_frozen` to accept) and the same token program as the mint. |
 | `InterfaceAccount` (Token-2022 extensions) | accepted by default | `no_extensions` refuses extended accounts. [Security model](security-model.md) |
 | `associated_token::…` | `rattle::cpi::ata_create`, then `#[token(..)]` | No attribute derives the address. |
-| `init, payer = p, space = n` | **coming in compiler 0.3.0** as `#[init(payer = p, space = n)]` | Today: `system_create_account` and `set_discriminator` in the handler, as every template does, or `#[init]` on an account created earlier in the transaction (it must be `#[signer]` or `#[seeds]`, all zeros). |
+| `init, payer = p, space = n` | **coming in compiler 0.3.0** as `#[init(payer = p, space = n)]` | Today: `create_or_adopt` (which also takes an address someone prefunded, as Anchor's `init` does) and `set_discriminator` in the handler, as every template does, or `#[init]` on an account created earlier in the transaction (it must be `#[signer]` or `#[seeds]`, all zeros). |
 | `init_if_needed` | not supported | Deliberately: an account is created by one instruction. |
 | `close = dest` | **coming in compiler 0.3.0** as `#[close(to = dest)]` | Today: move the lamports out and zero the data by hand; `rattle::cpi::token_close_account` for token accounts. |
 | `realloc = n, realloc::payer = p` | **coming in compiler 0.3.0** as `#[realloc]` | Today: not supported. |

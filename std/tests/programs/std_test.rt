@@ -58,6 +58,17 @@ fn entrypoint(input: u64) -> u64 {
         if has_data(a, 8) { log("has 8 bytes"); }
         return 0;
     }
+    if tag == 20 {
+        // As tag 3, rent-exempt, with create_or_adopt.
+        let payer = account(input, 0);
+        let vault = account(input, 1);
+        pda::seed(0, "vault".as_ptr(), 5);
+        pda::seed(1, key(payer), 32);
+        if !pda::is(vault, 2, program) {
+            return 101;
+        }
+        return create_or_adopt(payer, vault, account(input, 2), word(data, 1), program, 3);
+    }
     if tag == 2 {
         // [from s w, to w, system]: transfer word 1 lamports
         return system_transfer(account(input, 0), account(input, 1), account(input, 2), word(data, 1), 0);

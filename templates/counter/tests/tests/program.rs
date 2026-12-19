@@ -167,3 +167,16 @@ fn attack_initialize_again_to_become_the_authority() {
     assert!(t.initialize(&counter).is_err());
     assert_eq!(t.svm.get_account(&counter.pubkey()).unwrap().data, before);
 }
+
+/// Anyone can send lamports to an address before it's an account, which
+/// would make the system program refuse to create it: still created.
+#[test]
+fn attack_prefund_the_counters_address() {
+    let mut t = setup();
+    let counter = harness::keypair();
+    t.svm.airdrop(&counter.pubkey(), 1_000_000).unwrap();
+    t.initialize(&counter).unwrap();
+    let payer = t.payer.insecure_clone();
+    t.increment(&counter.pubkey(), &payer, 3).unwrap();
+    assert_eq!(t.count(&counter.pubkey()), 3);
+}

@@ -164,7 +164,7 @@ fn create_pool(a: &CreatePool, reward_rate: u64, cooldown: u64) -> u64 {
     pda::seed(2, key(reward_mint), 32);
     pda::with_bump(3, a.pool_bump as u8);
     let space = 8 + Pool::SIZE;
-    let status = system_create_account(admin, pool, system, rent_exempt(space), space, a.program_id, 4);
+    let status = create_or_adopt(admin, pool, system, space, a.program_id, 4);
     if status != 0 {
         return status;
     }
@@ -248,7 +248,7 @@ fn open(a: &Open) -> u64 {
     pda::with_bump(3, a.stake_bump as u8);
     let space = 8 + Stake::SIZE;
     // Fails if it exists: one stake account per owner and pool.
-    let status = system_create_account(owner, stake, system, rent_exempt(space), space, a.program_id, 4);
+    let status = create_or_adopt(owner, stake, system, space, a.program_id, 4);
     if status != 0 {
         return status;
     }

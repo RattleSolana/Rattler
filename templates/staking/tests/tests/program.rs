@@ -80,6 +80,16 @@ struct T {
 impl T {
     /// A pool, funded with `funding` reward tokens, at time START.
     fn new(funding: u64) -> T {
+        let mut t = T::bare();
+        t.create_pool(RATE, COOLDOWN).unwrap();
+        if funding > 0 {
+            t.fund(funding);
+        }
+        t
+    }
+
+    /// Mints and addresses at time START; no pool yet.
+    fn bare() -> T {
         let mut svm = LiteSVM::new().with_mainnet_features();
         let id = harness::address();
         harness::add_program(&mut svm, id);
@@ -93,22 +103,23 @@ impl T {
         let authority = Address::find_program_address(&[b"authority", pool.as_ref()], &id).0;
         let mut t = T { svm, id, admin, stake_mint, reward_mint, pool, authority, stake_vault: ata(&authority, &stake_mint), reward_vault: ata(&authority, &reward_mint) };
         t.set_time(START);
-        t.create_pool(RATE, COOLDOWN).unwrap();
-        if funding > 0 {
-            let from = harness::address();
-            let admin_key = t.admin.pubkey();
-            t.token_account(from, reward_mint, admin_key, funding);
-            let admin = t.admin.insecure_clone();
-            let accounts = vec![
-                AccountMeta::new_readonly(admin.pubkey(), true),
-                AccountMeta::new_readonly(t.pool, false),
-                AccountMeta::new(from, false),
-                AccountMeta::new(t.reward_vault, false),
-                AccountMeta::new_readonly(token(), false),
-            ];
-            t.send(ix(1, &[funding]), accounts, &admin).unwrap();
-        }
         t
+    }
+
+    /// The admin adds `amount` reward tokens.
+    fn fund(&mut self, amount: u64) {
+        let from = harness::address();
+        let (admin_key, reward_mint) = (self.admin.pubkey(), self.reward_mint);
+        self.token_account(from, reward_mint, admin_key, amount);
+        let admin = self.admin.insecure_clone();
+        let accounts = vec![
+            AccountMeta::new_readonly(admin.pubkey(), true),
+            AccountMeta::new_readonly(self.pool, false),
+            AccountMeta::new(from, false),
+            AccountMeta::new(self.reward_vault, false),
+            AccountMeta::new_readonly(token(), false),
+        ];
+        self.send(ix(1, &[amount]), accounts, &admin).unwrap();
     }
 
     fn token_account(&mut self, at: Address, mint: Address, owner: Address, amount: u64) {
@@ -152,6 +163,10 @@ impl T {
     /// A staker with `tokens` of the stake mint and an open stake account.
     fn staker(&mut self, tokens: u64) -> Staker {
         let key = harness::keypair();
+        self.staker_as(key, tokens)
+    }
+
+    fn staker_as(&mut self, key: Keypair, tokens: u64) -> Staker {
         self.svm.airdrop(&key.pubkey(), 1_000_000_000).unwrap();
         let (s, r) = (harness::address(), harness::address());
         let (sm, rm, owner) = (self.stake_mint, self.reward_mint, key.pubkey());
@@ -399,4 +414,25 @@ fn refuses_a_token_account_as_a_mint_one_mint_twice_and_too_high_a_rate() {
     t.reward_vault = ata(&t.authority, &other);
     let err = t.create_pool(1_000_000_000_001, COOLDOWN).unwrap_err();
     assert!(err.contains("error: RateTooHigh"), "{err}");
+}
+
+/// Anyone can send lamports to the pool's or a stake's address first,
+/// which would make the system program refuse to create it, forever: both
+/// are still created, and work.
+#[test]
+fn attack_prefund_the_pool_and_stake_addresses() {
+    let mut t = T::bare();
+    for a in [t.pool, t.stake_vault, t.reward_vault] {
+        t.svm.airdrop(&a, 1_000_000).unwrap();
+    }
+    t.create_pool(RATE, COOLDOWN).unwrap();
+    t.fund(1_000_000);
+    let key = harness::keypair();
+    let stake = t.stake_address(&key.pubkey());
+    t.svm.airdrop(&stake, 1_000_000).unwrap();
+    let alice = t.staker_as(key, 1_000);
+    t.stake(&alice, 100).unwrap();
+    t.set_time(START + 10);
+    t.claim(&alice).unwrap();
+    assert_eq!(t.amount(&alice.r), 100);
 }

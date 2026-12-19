@@ -10,12 +10,20 @@ program" its caller passes can be tricked into calling the caller's.
 
 ```rust
 system_transfer(from, to, system, lamports, n_seeds)
+create_or_adopt(payer, new, system, space, owner, n_seeds)
 system_create_account(payer, new, system, lamports, space, owner, n_seeds)
 ```
 
 `new` must sign: a keypair in the transaction, or a program address whose
-seeds you've set (`n_seeds` of them). Fund it with
-`rent_exempt(space)`.
+seeds you've set (`n_seeds` of them).
+
+Use `create_or_adopt` to create accounts. It's rent-exempt by itself.
+Unlike `system_create_account`, it also works when someone has sent
+lamports to the address first. For an address anyone can work out (any
+program address), that would otherwise block the instruction for good.
+It tops the account up to the rent minimum, then allocates and assigns
+it. An account that already has data or another owner gets
+`cpi::ACCOUNT_IN_USE`.
 
 ## SPL Token
 

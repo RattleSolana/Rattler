@@ -106,7 +106,7 @@ fn make(a: &Make, id: u64, offer: u64, want: u64) -> u64 {
     let bump = a.escrow_bump as u8;
     escrow_signs(key(maker), id, bump);
     // Fails if the escrow exists: a maker's ids are used once at a time.
-    let status = system_create_account(maker, escrow, system, rent_exempt(8 + Escrow::SIZE), 8 + Escrow::SIZE, a.program_id, 4);
+    let status = create_or_adopt(maker, escrow, system, 8 + Escrow::SIZE, a.program_id, 4);
     if status != 0 {
         return status;
     }

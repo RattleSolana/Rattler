@@ -342,3 +342,18 @@ fn attack_create_the_pool_again() {
     assert!(t.create().is_err());
     assert_eq!(t.svm.get_account(&t.pool).unwrap().data, before);
 }
+
+/// Anyone can send lamports to the pool's address (or its vaults') first,
+/// which would make the system program refuse to create it, forever: the
+/// pool is still created.
+#[test]
+fn attack_prefund_the_pool_and_vault_addresses() {
+    let mut t = T::new();
+    for a in [t.pool, t.vault_a, t.vault_b] {
+        t.svm.airdrop(&a, 1_000_000).unwrap();
+    }
+    t.create().unwrap();
+    assert_eq!(t.svm.get_account(&t.pool).unwrap().owner, t.id);
+    t.deposit(1_000, 2_000).unwrap();
+    assert_eq!((amount(&t.svm, &t.vault_a), amount(&t.svm, &t.vault_b)), (1_000, 2_000));
+}

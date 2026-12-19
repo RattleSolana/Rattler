@@ -408,3 +408,19 @@ fn attack_make_the_same_escrow_again() {
     assert!(t.make(t.escrow, t.vault).is_err());
     assert_eq!(t.svm.get_account(&t.escrow).unwrap().data, before);
 }
+
+/// Anyone can send lamports to the escrow's address (or its vault's)
+/// first, which would make the system program refuse to create it: the
+/// maker's escrow is still made, and works.
+#[test]
+fn attack_prefund_the_escrow_and_vault_addresses() {
+    let mut t = T::new();
+    for a in [t.escrow, t.vault] {
+        t.svm.airdrop(&a, 1_000_000).unwrap();
+    }
+    t.make(t.escrow, t.vault).unwrap();
+    assert_eq!(t.amount(&t.vault), OFFER);
+    let a = t.take_accounts();
+    t.take(a).unwrap();
+    assert_eq!(t.amount(&t.maker_b), WANT);
+}

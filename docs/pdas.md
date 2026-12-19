@@ -27,7 +27,7 @@ the bump, then pass their count:
 pda::seed(0, "vault".as_ptr(), 5);
 pda::seed(1, key(owner), 32);
 pda::with_bump(2, a.vault_bump as u8);
-system_create_account(owner, vault, system, rent_exempt(8 + Vault::SIZE), 8 + Vault::SIZE, a.program_id, 3);
+create_or_adopt(owner, vault, system, 8 + Vault::SIZE, a.program_id, 3);
 set_discriminator(vault, "account:Vault");   // now an Account<Vault>
 ```
 
@@ -58,8 +58,15 @@ sign: pass `n_seeds = 4` (three seeds and the bump) to the call that needs
 the pool's signature, such as creating it:
 
 ```rust
-system_create_account(payer, pool, system, rent_exempt(Pool::SIZE), Pool::SIZE, program_id(input), 4);
+create_or_adopt(payer, pool, system, Pool::SIZE, program_id(input), 4);
 ```
+
+Create accounts at program addresses with `create_or_adopt`, not
+`system_create_account`. Anyone can work out a program address and send
+it lamports before you create the account. The system program then
+refuses to create it, for good, and an instruction that only creates is
+blocked: no vault for that owner, no next proposal. `create_or_adopt`
+tops such an account up to rent, allocates and assigns it instead.
 
 ## Store the bump
 

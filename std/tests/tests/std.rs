@@ -193,6 +193,26 @@ fn creates_an_account_at_a_program_address() {
     assert!(err.contains("Custom(101)"), "{err}");
 }
 
+/// Anyone can send lamports to an address before it's created, which
+/// makes the system program's create_account refuse it for good: a create
+/// at a program address anyone can work out must accept that.
+#[test]
+fn creates_at_a_program_address_someone_prefunded() {
+    for prefund in [1u64, 890_880, 2_000_000_000] {
+        let mut t = T::new();
+        let p = t.payer.pubkey();
+        let (vault, _) = t.pda(&[b"vault", p.as_ref()]);
+        t.svm.set_account(vault, solana_account::Account { lamports: prefund, data: vec![], owner: system(), executable: false, rent_epoch: 0 }).unwrap();
+        t.run(&[20, 64], vec![AccountMeta::new(p, true), AccountMeta::new(vault, false), AccountMeta::new_readonly(system(), false)], &[]).unwrap();
+        let a = t.svm.get_account(&vault).unwrap();
+        let rent = t.svm.minimum_balance_for_rent_exemption(64);
+        assert_eq!((a.owner, a.data.len(), a.lamports), (t.id, 64, rent.max(prefund)), "prefunded with {prefund}");
+        // Once it's created, a second create is refused.
+        let err = t.run(&[20, 64], vec![AccountMeta::new(p, true), AccountMeta::new(vault, false), AccountMeta::new_readonly(system(), false)], &[]).unwrap_err();
+        assert!(err.contains("Custom(4294901762)"), "{err}");
+    }
+}
+
 #[test]
 fn program_addresses_check_with_a_stored_bump() {
     let mut t = T::new();
