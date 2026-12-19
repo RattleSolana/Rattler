@@ -2,7 +2,7 @@
 
 ## 0.1.1 (2026-12-19)
 
-On Rattle-Svm f2dd7c5.
+On Rattle-Svm c2dc5ff.
 
 ### Security
 

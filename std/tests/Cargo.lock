@@ -1925,7 +1925,7 @@ dependencies = [
 [[package]]
 name = "rattle-svm"
 version = "0.1.0"
-source = "git+https://github.com/RattleSolana/Rattle-Svm?rev=f2dd7c519ac3f6ef4163dce6e5c5624c01823e89#f2dd7c519ac3f6ef4163dce6e5c5624c01823e89"
+source = "git+https://github.com/RattleSolana/Rattle-Svm?rev=c2dc5ffb7d916c41a14cc5f81478adbfe99a0a40#c2dc5ffb7d916c41a14cc5f81478adbfe99a0a40"
 
 [[package]]
 name = "redox_syscall"

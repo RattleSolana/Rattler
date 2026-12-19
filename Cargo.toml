@@ -8,4 +8,4 @@ resolver = "2"
 # The compiler, pinned to a commit of RattleSolana/Rattle-Svm. To move to a
 # newer compiler: change `rev`, run `cargo update -p rattle-svm`, then the
 # full test suite (see CONTRIBUTING in README.md).
-rattle-svm = { git = "https://github.com/RattleSolana/Rattle-Svm", rev = "f2dd7c519ac3f6ef4163dce6e5c5624c01823e89" }
+rattle-svm = { git = "https://github.com/RattleSolana/Rattle-Svm", rev = "c2dc5ffb7d916c41a14cc5f81478adbfe99a0a40" }
