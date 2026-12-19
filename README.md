@@ -10,12 +10,12 @@
 
 <p align="center">
   <a href="https://github.com/RattleSolana/Rattler/actions/workflows/ci.yml"><img src="https://github.com/RattleSolana/Rattler/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/RattleSolana/Rattle-Svm"><img src="https://img.shields.io/badge/compiler-rattle--svm-d36a45" alt="Compiler: rattle-svm"></a>
+  <a href="https://github.com/RattleSolana/rattlec"><img src="https://img.shields.io/badge/compiler-rattlec-d36a45" alt="Compiler: rattlec"></a>
   <img src="https://img.shields.io/badge/network-devnet-d36a45" alt="Network: devnet">
 </p>
 
 The framework for writing Solana programs in
-[Rattle](https://github.com/RattleSolana/Rattle-Svm): a `rattle` command
+[Rattle](https://github.com/RattleSolana/rattlec): a `rattle` command
 that makes, builds, tests, deploys and verifies programs, a standard
 library, TypeScript clients, and templates.
 
@@ -62,12 +62,12 @@ rattle client                         # target/client/my-amm.ts
 
 ## Rattler and the compiler
 
-[Rattle-Svm](https://github.com/RattleSolana/Rattle-Svm) is the compiler:
+[rattlec](https://github.com/RattleSolana/rattlec) is the compiler:
 the language, its checks, and code generated from declarations. Rattler is
 everything around it, and has no language features of its own; see
 [Framework and compiler](docs/framework-vs-compiler.md).
 
-`rattle` has the compiler built in, pinned to one commit of Rattle-Svm
+`rattle` has the compiler built in, pinned to one commit of rattlec
 (`[workspace.dependencies]` in [Cargo.toml](Cargo.toml)), so a given
 `rattle` always builds the same bytes from the same source: that is what
 makes `rattle verify` work. To move to a newer compiler, change `rev`
