@@ -1,0 +1,25 @@
+[package]
+name = "rattle-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The rattle command: new, build, test, deploy, verify and client generation for Rattle programs on Solana"
+
+[[bin]]
+name = "rattle"
+path = "src/main.rs"
+
+[dependencies]
+rattle-build = { path = "../rattle-build" }
+serde_json = "1"
+solana-rpc-client = "4.5"
+solana-rpc-client-api = "4.5"
+solana-commitment-config = "3"
+solana-loader-v3-interface = "9"
+solana-keypair = "4"
+solana-signer = "4"
+solana-message = "6"
+solana-transaction = "6"
+solana-instruction = "4"
+solana-address = "2"

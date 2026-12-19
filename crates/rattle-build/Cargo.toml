@@ -1,0 +1,13 @@
+[package]
+name = "rattle-build"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Builds Rattle programs with the standard library, and reads IDLs: the part of the rattle tool that other tools and tests share"
+
+[dependencies]
+# The one place the framework depends on the compiler (pinned in the
+# workspace's Cargo.toml).
+rattle-svm = { workspace = true }
+serde_json = "1"

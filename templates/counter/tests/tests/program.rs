@@ -1,0 +1,124 @@
+//! {{name}} in Solana's VM (litesvm, with mainnet's features). `rattle test`
+//! builds the program and runs these with RATTLE_PROGRAM set to it.
+
+use litesvm::LiteSVM;
+use solana_address::Address;
+use solana_instruction::{AccountMeta, Instruction};
+use solana_keypair::Keypair;
+use solana_message::Message;
+use solana_signer::Signer;
+use solana_transaction::Transaction;
+use std::str::FromStr;
+
+fn program() -> Vec<u8> {
+    let path = std::env::var("RATTLE_PROGRAM").unwrap_or_else(|_| format!("{}/../target/deploy/{{name}}.so", env!("CARGO_MANIFEST_DIR")));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {path}: {e}; run `rattle build` (or `rattle test`) first"))
+}
+
+fn system() -> Address {
+    Address::from_str("11111111111111111111111111111111").unwrap()
+}
+
+struct T {
+    svm: LiteSVM,
+    id: Address,
+    payer: Keypair,
+}
+
+fn setup() -> T {
+    let mut svm = LiteSVM::new().with_mainnet_features();
+    let id = Address::new_unique();
+    svm.add_program(id, &program()).unwrap();
+    let payer = Keypair::new();
+    svm.airdrop(&payer.pubkey(), 10_000_000_000).unwrap();
+    T { svm, id, payer }
+}
+
+impl T {
+    fn send(&mut self, data: Vec<u8>, accounts: Vec<AccountMeta>, signers: &[&Keypair]) -> Result<(), String> {
+        self.svm.expire_blockhash();
+        let ix = Instruction { program_id: self.id, accounts, data };
+        let tx = Transaction::new(signers, Message::new(&[ix], Some(&signers[0].pubkey())), self.svm.latest_blockhash());
+        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err))
+    }
+
+    fn initialize(&mut self, counter: &Keypair) -> Result<(), String> {
+        let payer = self.payer.insecure_clone();
+        let accounts = vec![AccountMeta::new(counter.pubkey(), true), AccountMeta::new(payer.pubkey(), true), AccountMeta::new_readonly(system(), false)];
+        self.send(vec![0], accounts, &[&payer, counter])
+    }
+
+    fn increment(&mut self, counter: &Address, authority: &Keypair, amount: u64) -> Result<(), String> {
+        let payer = self.payer.insecure_clone();
+        let mut data = vec![1];
+        data.extend_from_slice(&amount.to_le_bytes());
+        let accounts = vec![AccountMeta::new(*counter, false), AccountMeta::new_readonly(authority.pubkey(), true)];
+        let signers: Vec<&Keypair> = if authority.pubkey() == payer.pubkey() { vec![&payer] } else { vec![&payer, authority] };
+        self.send(data, accounts, &signers)
+    }
+
+    fn count(&self, counter: &Address) -> u64 {
+        let d = self.svm.get_account(counter).unwrap().data;
+        u64::from_le_bytes(d[32..40].try_into().unwrap())
+    }
+}
+
+#[test]
+fn counts() {
+    let mut t = setup();
+    let counter = Keypair::new();
+    t.initialize(&counter).unwrap();
+    let a = t.svm.get_account(&counter.pubkey()).unwrap();
+    assert_eq!((a.owner, a.data.len()), (t.id, 40));
+    assert_eq!(&a.data[..32], t.payer.pubkey().as_ref(), "the payer is the authority");
+    let payer = t.payer.insecure_clone();
+    t.increment(&counter.pubkey(), &payer, 5).unwrap();
+    t.increment(&counter.pubkey(), &payer, 7).unwrap();
+    assert_eq!(t.count(&counter.pubkey()), 12);
+}
+
+#[test]
+fn only_the_authority_adds() {
+    let mut t = setup();
+    let counter = Keypair::new();
+    t.initialize(&counter).unwrap();
+    let stranger = Keypair::new();
+    t.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    let err = t.increment(&counter.pubkey(), &stranger, 1).unwrap_err();
+    assert!(err.contains("Custom(5)"), "{err}");
+    assert_eq!(t.count(&counter.pubkey()), 0);
+}
+
+#[test]
+fn overflow_aborts() {
+    let mut t = setup();
+    let counter = Keypair::new();
+    t.initialize(&counter).unwrap();
+    let payer = t.payer.insecure_clone();
+    t.increment(&counter.pubkey(), &payer, u64::MAX).unwrap();
+    assert!(t.increment(&counter.pubkey(), &payer, 1).is_err());
+    assert_eq!(t.count(&counter.pubkey()), u64::MAX);
+}
+
+#[test]
+fn refuses_a_counter_it_doesnt_own() {
+    let mut t = setup();
+    let fake = Address::new_unique();
+    t.svm
+        .set_account(fake, solana_account::Account { lamports: 1_000_000_000, data: vec![0; 40], owner: system(), executable: false, rent_epoch: 0 })
+        .unwrap();
+    let payer = t.payer.insecure_clone();
+    let err = t.increment(&fake, &payer, 1).unwrap_err();
+    assert!(err.contains("Custom(3)"), "{err}");
+}
+
+#[test]
+fn refuses_bad_instruction_data() {
+    let mut t = setup();
+    let counter = Keypair::new();
+    t.initialize(&counter).unwrap();
+    let payer = t.payer.insecure_clone();
+    let accounts = vec![AccountMeta::new(counter.pubkey(), false), AccountMeta::new_readonly(payer.pubkey(), true)];
+    assert!(t.send(vec![1, 2, 3], accounts.clone(), &[&payer]).unwrap_err().contains("Custom(4)"));
+    assert!(t.send(vec![9], accounts, &[&payer]).unwrap_err().contains("Custom(6)"));
+}

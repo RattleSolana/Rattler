@@ -1,0 +1,279 @@
+#![dialect(Rust)]
+//! {{name}}: a constant-product pool of two SPL tokens, A and B.
+//!
+//! The pool's tokens sit in two vaults: associated token accounts of the
+//! pool's authority, a program address only this program signs for. Its
+//! admin adds and removes liquidity; anyone swaps, paying a 0.3% fee that
+//! stays in the pool. Every rounding favours the pool.
+//!
+//! The first byte of the instruction data picks the instruction:
+//!
+//!   0  create
+//!      [admin w s, pool w, authority, mint a, mint b, vault a w, vault b w,
+//!       system program, token program, associated token program]
+//!      The pool lives at the program address ("pool", mint a, mint b); its
+//!      authority at ("authority", pool).
+//!   1  deposit(amount_a: u64, amount_b: u64)
+//!      [admin s, pool, admin's a w, admin's b w, vault a w, vault b w, token program]
+//!   2  withdraw(amount_a: u64, amount_b: u64)
+//!      [admin s, pool, authority, vault a w, vault b w, to a w, to b w, token program]
+//!   3  swap(amount_in: u64, min_out: u64, a_to_b: bool)
+//!      [user s, pool, authority, user's in w, user's out w, vault in w,
+//!       vault out w, token program]
+//!      Sells `amount_in` of A for B (or B for A); fails if that would give
+//!      less than `min_out`.
+
+use sol::*;
+
+mod rattle;
+use rattle::accounts::*;
+use rattle::cpi::*;
+use rattle::math::*;
+use rattle::pda;
+use rattle::token::*;
+
+#[repr(C)]
+struct Pool {
+    admin: [u8; 32],
+    mint_a: [u8; 32],
+    mint_b: [u8; 32],
+    vault_a: [u8; 32],
+    vault_b: [u8; 32],
+    bump: u8,
+    authority_bump: u8,
+}
+
+/// The swap fee, in basis points.
+const FEE_BPS: u64 = 30;
+
+const BAD_ACCOUNTS: u64 = 1;
+const NOT_SIGNER: u64 = 2;
+const WRONG_ADDRESS: u64 = 3;
+const BAD_DATA: u64 = 4;
+const NOT_ADMIN: u64 = 5;
+const NOT_POOL: u64 = 6;
+const WRONG_VAULT: u64 = 7;
+const NOT_A_MINT: u64 = 8;
+const NO_LIQUIDITY: u64 = 9;
+const SLIPPAGE: u64 = 10;
+const UNKNOWN_INSTRUCTION: u64 = 11;
+
+fn create(input: u64) -> u64 {
+    if !begin(input, 10) {
+        return BAD_ACCOUNTS;
+    }
+    let admin = account(input, 0);
+    let pool = account(input, 1);
+    let authority = account(input, 2);
+    let mint_a = account(input, 3);
+    let mint_b = account(input, 4);
+    let system = account(input, 7);
+    let token = account(input, 8);
+    let ata = account(input, 9);
+    let program = program_id(input);
+    if !admin.is_signer {
+        return NOT_SIGNER;
+    }
+    if !is_mint(mint_a) || !is_mint(mint_b) {
+        return NOT_A_MINT;
+    }
+    pda::seed(0, "authority".as_ptr(), 9);
+    pda::seed(1, key(pool), 32);
+    if !pda::is(authority, 2, program) {
+        return WRONG_ADDRESS;
+    }
+    let authority_bump = load_u8(pda::BUMP);
+    // Creating the pool fails if it exists: one pool per pair of mints, in
+    // this order.
+    pda::seed(0, "pool".as_ptr(), 4);
+    pda::seed(1, key(mint_a), 32);
+    pda::seed(2, key(mint_b), 32);
+    if !pda::is(pool, 3, program) {
+        return WRONG_ADDRESS;
+    }
+    let bump = load_u8(pda::BUMP);
+    let status = system_create_account(admin, pool, system, rent_exempt(Pool::SIZE), Pool::SIZE, program, 4);
+    if status != 0 {
+        return status;
+    }
+    // The vaults: the associated token program checks their addresses.
+    let status = ata_create(admin, account(input, 5), authority, mint_a, system, token, ata);
+    if status != 0 {
+        return status;
+    }
+    let status = ata_create(admin, account(input, 6), authority, mint_b, system, token, ata);
+    if status != 0 {
+        return status;
+    }
+    let p = Pool::at(data(pool));
+    memcpy(p.admin.as_ptr(), key(admin), 32);
+    memcpy(p.mint_a.as_ptr(), key(mint_a), 32);
+    memcpy(p.mint_b.as_ptr(), key(mint_b), 32);
+    memcpy(p.vault_a.as_ptr(), key(account(input, 5)), 32);
+    memcpy(p.vault_b.as_ptr(), key(account(input, 6)), 32);
+    p.bump = bump;
+    p.authority_bump = authority_bump;
+    0
+}
+
+/// The pool, if account 1 is one of this program's.
+fn pool_of(input: u64) -> u64 {
+    let pool = account(input, 1);
+    if !owned_by(pool, program_id(input)) || !has_data(pool, Pool::SIZE) {
+        return 0;
+    }
+    data(pool)
+}
+
+/// Checks account `index` is the pool's authority, then leaves its seeds
+/// (with the bump: 3 of them) ready to sign.
+fn authority_signs(input: u64, p: &Pool, index: u64) -> bool {
+    pda::seed(0, "authority".as_ptr(), 9);
+    pda::seed(1, key(account(input, 1)), 32);
+    pda::is_with_bump(account(input, index), 2, p.authority_bump, program_id(input))
+}
+
+fn admin_checks(input: u64, n: u64) -> u64 {
+    if !begin(input, n) {
+        return BAD_ACCOUNTS;
+    }
+    if ix_len(input) != 17 {
+        return BAD_DATA;
+    }
+    if !account(input, 0).is_signer {
+        return NOT_SIGNER;
+    }
+    let at = pool_of(input);
+    if at == 0 {
+        return NOT_POOL;
+    }
+    if !key_eq(Pool::at(at).admin.as_ptr(), key(account(input, 0))) {
+        return NOT_ADMIN;
+    }
+    0
+}
+
+fn deposit(input: u64) -> u64 {
+    let status = admin_checks(input, 7);
+    if status != 0 {
+        return status;
+    }
+    let p = Pool::at(pool_of(input));
+    let vault_a = account(input, 4);
+    let vault_b = account(input, 5);
+    if !key_eq(key(vault_a), p.vault_a.as_ptr()) || !key_eq(key(vault_b), p.vault_b.as_ptr()) {
+        return WRONG_VAULT;
+    }
+    let admin = account(input, 0);
+    let token = account(input, 6);
+    let status = token_transfer(account(input, 2), vault_a, admin, token, load_u64(ix_data(input) + 1), 0);
+    if status != 0 {
+        return status;
+    }
+    token_transfer(account(input, 3), vault_b, admin, token, load_u64(ix_data(input) + 9), 0)
+}
+
+fn withdraw(input: u64) -> u64 {
+    let status = admin_checks(input, 8);
+    if status != 0 {
+        return status;
+    }
+    let p = Pool::at(pool_of(input));
+    let vault_a = account(input, 3);
+    let vault_b = account(input, 4);
+    if !key_eq(key(vault_a), p.vault_a.as_ptr()) || !key_eq(key(vault_b), p.vault_b.as_ptr()) {
+        return WRONG_VAULT;
+    }
+    if !authority_signs(input, p, 2) {
+        return WRONG_ADDRESS;
+    }
+    let authority = account(input, 2);
+    let token = account(input, 7);
+    let status = token_transfer(vault_a, account(input, 5), authority, token, load_u64(ix_data(input) + 1), 3);
+    if status != 0 {
+        return status;
+    }
+    token_transfer(vault_b, account(input, 6), authority, token, load_u64(ix_data(input) + 9), 3)
+}
+
+/// What `amount_in` buys from reserves `reserve_in` and `reserve_out`,
+/// after the fee: rounded down, so the pool's product never shrinks.
+fn quote(amount_in: u64, reserve_in: u64, reserve_out: u64) -> u64 {
+    let after_fee = amount_in - bps_up(amount_in, FEE_BPS);
+    let r_in = reserve_in as u128;
+    narrow(mul_div_down_128(reserve_out as u128, after_fee as u128, r_in + after_fee as u128))
+}
+
+fn swap(input: u64) -> u64 {
+    if !begin(input, 8) {
+        return BAD_ACCOUNTS;
+    }
+    if ix_len(input) != 18 {
+        return BAD_DATA;
+    }
+    let user = account(input, 0);
+    if !user.is_signer {
+        return NOT_SIGNER;
+    }
+    let at = pool_of(input);
+    if at == 0 {
+        return NOT_POOL;
+    }
+    let p = Pool::at(at);
+    let vault_in = account(input, 5);
+    let vault_out = account(input, 6);
+    let a_to_b = load_u8(ix_data(input) + 17) != 0;
+    let mut want_in = p.vault_b.as_ptr();
+    let mut want_out = p.vault_a.as_ptr();
+    if a_to_b {
+        want_in = p.vault_a.as_ptr();
+        want_out = p.vault_b.as_ptr();
+    }
+    if !key_eq(key(vault_in), want_in) || !key_eq(key(vault_out), want_out) {
+        return WRONG_VAULT;
+    }
+    if !authority_signs(input, p, 2) {
+        return WRONG_ADDRESS;
+    }
+    let reserve_in = token_account(vault_in).amount;
+    let reserve_out = token_account(vault_out).amount;
+    if reserve_in == 0 || reserve_out == 0 {
+        return NO_LIQUIDITY;
+    }
+    let amount_in = load_u64(ix_data(input) + 1);
+    let out = quote(amount_in, reserve_in, reserve_out);
+    if out == 0 || out < load_u64(ix_data(input) + 9) {
+        return SLIPPAGE;
+    }
+    let token = account(input, 7);
+    // The user pays first; then the vault, signed by the authority.
+    let status = token_transfer(account(input, 3), vault_in, user, token, amount_in, 0);
+    if status != 0 {
+        return status;
+    }
+    authority_signs(input, p, 2);
+    token_transfer(vault_out, account(input, 4), account(input, 2), token, out, 3)
+}
+
+fn entrypoint(input: u64) -> u64 {
+    if !begin(input, count(input)) {
+        return BAD_ACCOUNTS;
+    }
+    if ix_len(input) == 0 {
+        return BAD_DATA;
+    }
+    let tag = load_u8(ix_data(input));
+    if tag == 0 {
+        return create(input);
+    }
+    if tag == 1 {
+        return deposit(input);
+    }
+    if tag == 2 {
+        return withdraw(input);
+    }
+    if tag == 3 {
+        return swap(input);
+    }
+    UNKNOWN_INSTRUCTION
+}

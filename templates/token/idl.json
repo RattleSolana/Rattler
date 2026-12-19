@@ -1,0 +1,69 @@
+{
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "instructions": [
+    {
+      "name": "create",
+      "discriminator": [0],
+      "accounts": [
+        { "name": "admin", "writable": true, "signer": true },
+        { "name": "config", "writable": true },
+        { "name": "mint", "writable": true },
+        { "name": "authority" },
+        { "name": "system_program" },
+        { "name": "token_program" }
+      ],
+      "args": [{ "name": "decimals", "type": "u8" }]
+    },
+    {
+      "name": "open",
+      "discriminator": [1],
+      "accounts": [
+        { "name": "payer", "writable": true, "signer": true },
+        { "name": "token_account", "writable": true },
+        { "name": "owner" },
+        { "name": "mint" },
+        { "name": "system_program" },
+        { "name": "token_program" },
+        { "name": "associated_token_program" }
+      ],
+      "args": []
+    },
+    {
+      "name": "mint",
+      "discriminator": [2],
+      "accounts": [
+        { "name": "admin", "signer": true },
+        { "name": "config" },
+        { "name": "mint", "writable": true },
+        { "name": "destination", "writable": true },
+        { "name": "authority" },
+        { "name": "token_program" }
+      ],
+      "args": [{ "name": "amount", "type": "u64" }]
+    },
+    {
+      "name": "transfer",
+      "discriminator": [3],
+      "accounts": [
+        { "name": "source", "writable": true },
+        { "name": "destination", "writable": true },
+        { "name": "owner", "signer": true },
+        { "name": "token_program" }
+      ],
+      "args": [{ "name": "amount", "type": "u64" }]
+    }
+  ],
+  "accounts": [
+    { "name": "Config", "layout": "c", "fields": [{ "name": "admin", "type": "pubkey" }, { "name": "mint_bump", "type": "u8" }, { "name": "authority_bump", "type": "u8" }] }
+  ],
+  "errors": [
+    { "code": 1, "name": "BadAccounts", "msg": "the wrong accounts, or one appears twice" },
+    { "code": 2, "name": "NotSigner", "msg": "the admin didn't sign" },
+    { "code": 3, "name": "WrongAddress", "msg": "an account isn't the program address it should be" },
+    { "code": 4, "name": "BadData", "msg": "the instruction data has the wrong length" },
+    { "code": 5, "name": "NotAdmin", "msg": "only the admin may mint" },
+    { "code": 6, "name": "NotConfig", "msg": "that isn't this program's config" },
+    { "code": 7, "name": "UnknownInstruction", "msg": "no instruction has that tag" }
+  ]
+}

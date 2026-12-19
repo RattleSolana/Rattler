@@ -1,0 +1,96 @@
+#![dialect(Rust)]
+//! {{name}}: a counter that only its authority can add to.
+//!
+//! The first byte of the instruction data picks the instruction:
+//!
+//!   0  initialize               [counter w s, payer w s, system program]
+//!      Creates `counter` (a new keypair's address), owned by this program,
+//!      with count 0 and the payer as its authority.
+//!   1  increment(amount: u64)   [counter w, authority s]
+//!      Adds `amount`; only the counter's authority may.
+//!
+//! idl.json describes the same interface, for `rattle client`.
+
+use sol::*;
+
+mod rattle;
+use rattle::accounts::*;
+use rattle::cpi::*;
+
+/// The counter account's data.
+#[repr(C)]
+struct Counter {
+    authority: [u8; 32],
+    count: u64,
+}
+
+const BAD_ACCOUNTS: u64 = 1;
+const NOT_SIGNER: u64 = 2;
+const NOT_OWNED: u64 = 3;
+const BAD_DATA: u64 = 4;
+const WRONG_AUTHORITY: u64 = 5;
+const UNKNOWN_INSTRUCTION: u64 = 6;
+
+fn initialize(input: u64) -> u64 {
+    if !begin(input, 3) {
+        return BAD_ACCOUNTS;
+    }
+    let counter = account(input, 0);
+    let payer = account(input, 1);
+    if !counter.is_signer || !payer.is_signer {
+        return NOT_SIGNER;
+    }
+    let program = program_id(input);
+    let space = Counter::SIZE;
+    let status = system_create_account(payer, counter, account(input, 2), rent_exempt(space), space, program, 0);
+    if status != 0 {
+        return status;
+    }
+    let c = Counter::at(data(counter));
+    memcpy(c.authority.as_ptr(), key(payer), 32);
+    c.count = 0;
+    log("counter created");
+    0
+}
+
+fn increment(input: u64) -> u64 {
+    if !begin(input, 2) {
+        return BAD_ACCOUNTS;
+    }
+    if ix_len(input) != 9 {
+        return BAD_DATA;
+    }
+    let counter = account(input, 0);
+    let authority = account(input, 1);
+    if !writable_owned(counter, program_id(input), Counter::SIZE) {
+        return NOT_OWNED;
+    }
+    if !authority.is_signer {
+        return NOT_SIGNER;
+    }
+    let c = Counter::at(data(counter));
+    if !key_eq(c.authority.as_ptr(), key(authority)) {
+        return WRONG_AUTHORITY;
+    }
+    // Checked: adding past u64::MAX aborts the transaction.
+    c.count += load_u64(ix_data(input) + 1);
+    log_u64(c.count, 0, 0, 0, 0);
+    0
+}
+
+fn entrypoint(input: u64) -> u64 {
+    if !begin(input, count(input)) {
+        return BAD_ACCOUNTS;
+    }
+    if ix_len(input) == 0 {
+        return BAD_DATA;
+    }
+    let tag = load_u8(ix_data(input));
+    if tag == 0 {
+        return initialize(input);
+    }
+    if tag == 1 {
+        return increment(input);
+    }
+    UNKNOWN_INSTRUCTION
+}

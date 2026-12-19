@@ -1,0 +1,11 @@
+[workspace]
+members = ["crates/rattle-build", "crates/rattle-cli"]
+# The standard library's VM tests pin their own toolchain and Solana crates.
+exclude = ["std/tests"]
+resolver = "2"
+
+[workspace.dependencies]
+# The compiler, pinned to a commit of RattleSolana/Rattle-Svm. To move to a
+# newer compiler: change `rev`, run `cargo update -p rattle-svm`, then the
+# full test suite (see CONTRIBUTING in README.md).
+rattle-svm = { git = "https://github.com/RattleSolana/Rattle-Svm", rev = "a07850bb929d53013dfc7b7f1e0bcf6ea385202d" }

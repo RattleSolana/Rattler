@@ -1,0 +1,8 @@
+# A Rattle program. `rattle build` compiles src/lib.rt to
+# target/deploy/{{name}}.so; `rattle test` then runs tests/.
+[program]
+name = "{{name}}"
+source = "src/lib.rt"
+
+[test]
+command = "cargo test --release"

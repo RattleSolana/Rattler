@@ -1,0 +1,278 @@
+//! {{name}} in Solana's VM (litesvm, with mainnet's features, which include
+//! SPL Token and the associated token account program). `rattle test`
+//! builds the program and runs these with RATTLE_PROGRAM set to it.
+
+use litesvm::LiteSVM;
+use solana_account::Account;
+use solana_address::Address;
+use solana_instruction::{AccountMeta, Instruction};
+use solana_keypair::Keypair;
+use solana_message::Message;
+use solana_signer::Signer;
+use solana_transaction::Transaction;
+use std::str::FromStr;
+
+fn program() -> Vec<u8> {
+    let path = std::env::var("RATTLE_PROGRAM").unwrap_or_else(|_| format!("{}/../target/deploy/{{name}}.so", env!("CARGO_MANIFEST_DIR")));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {path}: {e}; run `rattle build` (or `rattle test`) first"))
+}
+
+fn id(s: &str) -> Address {
+    Address::from_str(s).unwrap()
+}
+fn system() -> Address {
+    id("11111111111111111111111111111111")
+}
+fn token() -> Address {
+    id("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+}
+fn ata_program() -> Address {
+    id("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
+}
+
+/// An initialized SPL Token mint, as bytes.
+fn mint_data(authority: &Address) -> Vec<u8> {
+    let mut d = vec![0u8; 82];
+    d[0] = 1;
+    d[4..36].copy_from_slice(authority.as_ref());
+    d[44] = 6; // decimals
+    d[45] = 1; // initialized
+    d
+}
+
+/// An initialized SPL Token account, as bytes.
+fn token_data(mint: &Address, owner: &Address, amount: u64) -> Vec<u8> {
+    let mut d = vec![0u8; 165];
+    d[..32].copy_from_slice(mint.as_ref());
+    d[32..64].copy_from_slice(owner.as_ref());
+    d[64..72].copy_from_slice(&amount.to_le_bytes());
+    d[108] = 1; // initialized
+    d
+}
+
+fn amount(svm: &LiteSVM, a: &Address) -> u64 {
+    u64::from_le_bytes(svm.get_account(a).unwrap().data[64..72].try_into().unwrap())
+}
+
+struct T {
+    svm: LiteSVM,
+    id: Address,
+    admin: Keypair,
+    mint_a: Address,
+    mint_b: Address,
+    pool: Address,
+    authority: Address,
+    vault_a: Address,
+    vault_b: Address,
+    admin_a: Address,
+    admin_b: Address,
+}
+
+impl T {
+    fn new() -> T {
+        let mut svm = LiteSVM::new().with_mainnet_features();
+        let id = Address::new_unique();
+        svm.add_program(id, &program()).unwrap();
+        let admin = Keypair::new();
+        svm.airdrop(&admin.pubkey(), 10_000_000_000).unwrap();
+        let (mint_a, mint_b) = (Address::new_unique(), Address::new_unique());
+        for m in [mint_a, mint_b] {
+            svm.set_account(m, Account { lamports: 1_000_000_000, data: mint_data(&Address::new_unique()), owner: token(), executable: false, rent_epoch: 0 }).unwrap();
+        }
+        let pool = Address::find_program_address(&[b"pool", mint_a.as_ref(), mint_b.as_ref()], &id).0;
+        let authority = Address::find_program_address(&[b"authority", pool.as_ref()], &id).0;
+        let ata = |owner: &Address, mint: &Address| Address::find_program_address(&[owner.as_ref(), token().as_ref(), mint.as_ref()], &ata_program()).0;
+        let (vault_a, vault_b) = (ata(&authority, &mint_a), ata(&authority, &mint_b));
+        let (admin_a, admin_b) = (Address::new_unique(), Address::new_unique());
+        let mut t = T { svm, id, admin, mint_a, mint_b, pool, authority, vault_a, vault_b, admin_a, admin_b };
+        let owner = t.admin.pubkey();
+        t.token_account(admin_a, mint_a, owner, 1_000_000);
+        t.token_account(admin_b, mint_b, owner, 1_000_000);
+        t
+    }
+
+    fn token_account(&mut self, at: Address, mint: Address, owner: Address, amount: u64) {
+        self.svm.set_account(at, Account { lamports: 1_000_000_000, data: token_data(&mint, &owner, amount), owner: token(), executable: false, rent_epoch: 0 }).unwrap();
+    }
+
+    fn send(&mut self, data: Vec<u8>, accounts: Vec<AccountMeta>, signer: &Keypair) -> Result<(), String> {
+        self.svm.expire_blockhash();
+        let ix = Instruction { program_id: self.id, accounts, data };
+        let tx = Transaction::new(&[signer], Message::new(&[ix], Some(&signer.pubkey())), self.svm.latest_blockhash());
+        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err))
+    }
+
+    fn create(&mut self) -> Result<(), String> {
+        let admin = self.admin.insecure_clone();
+        let accounts = vec![
+            AccountMeta::new(admin.pubkey(), true),
+            AccountMeta::new(self.pool, false),
+            AccountMeta::new_readonly(self.authority, false),
+            AccountMeta::new_readonly(self.mint_a, false),
+            AccountMeta::new_readonly(self.mint_b, false),
+            AccountMeta::new(self.vault_a, false),
+            AccountMeta::new(self.vault_b, false),
+            AccountMeta::new_readonly(system(), false),
+            AccountMeta::new_readonly(token(), false),
+            AccountMeta::new_readonly(ata_program(), false),
+        ];
+        self.send(vec![0], accounts, &admin)
+    }
+
+    fn deposit(&mut self, a: u64, b: u64) -> Result<(), String> {
+        let admin = self.admin.insecure_clone();
+        let mut data = vec![1];
+        data.extend_from_slice(&a.to_le_bytes());
+        data.extend_from_slice(&b.to_le_bytes());
+        let accounts = vec![
+            AccountMeta::new_readonly(admin.pubkey(), true),
+            AccountMeta::new_readonly(self.pool, false),
+            AccountMeta::new(self.admin_a, false),
+            AccountMeta::new(self.admin_b, false),
+            AccountMeta::new(self.vault_a, false),
+            AccountMeta::new(self.vault_b, false),
+            AccountMeta::new_readonly(token(), false),
+        ];
+        self.send(data, accounts, &admin)
+    }
+
+    fn withdraw(&mut self, signer: &Keypair, a: u64, b: u64) -> Result<(), String> {
+        let mut data = vec![2];
+        data.extend_from_slice(&a.to_le_bytes());
+        data.extend_from_slice(&b.to_le_bytes());
+        let accounts = vec![
+            AccountMeta::new_readonly(signer.pubkey(), true),
+            AccountMeta::new_readonly(self.pool, false),
+            AccountMeta::new_readonly(self.authority, false),
+            AccountMeta::new(self.vault_a, false),
+            AccountMeta::new(self.vault_b, false),
+            AccountMeta::new(self.admin_a, false),
+            AccountMeta::new(self.admin_b, false),
+            AccountMeta::new_readonly(token(), false),
+        ];
+        self.send(data, accounts, signer)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn swap(&mut self, user: &Keypair, user_in: Address, user_out: Address, amount_in: u64, min_out: u64, a_to_b: bool, vaults: (Address, Address)) -> Result<(), String> {
+        let mut data = vec![3];
+        data.extend_from_slice(&amount_in.to_le_bytes());
+        data.extend_from_slice(&min_out.to_le_bytes());
+        data.push(a_to_b as u8);
+        let accounts = vec![
+            AccountMeta::new_readonly(user.pubkey(), true),
+            AccountMeta::new_readonly(self.pool, false),
+            AccountMeta::new_readonly(self.authority, false),
+            AccountMeta::new(user_in, false),
+            AccountMeta::new(user_out, false),
+            AccountMeta::new(vaults.0, false),
+            AccountMeta::new(vaults.1, false),
+            AccountMeta::new_readonly(token(), false),
+        ];
+        self.send(data, accounts, user)
+    }
+
+    /// A user with 10,000 of A and an empty B account.
+    fn user(&mut self) -> (Keypair, Address, Address) {
+        let u = Keypair::new();
+        self.svm.airdrop(&u.pubkey(), 1_000_000_000).unwrap();
+        let (a, b) = (Address::new_unique(), Address::new_unique());
+        self.token_account(a, self.mint_a, u.pubkey(), 10_000);
+        self.token_account(b, self.mint_b, u.pubkey(), 0);
+        (u, a, b)
+    }
+}
+
+/// The swap's price, worked out independently: 0.3% fee rounded up, then
+/// the constant product rounded down.
+fn expected_out(amount_in: u64, reserve_in: u64, reserve_out: u64) -> u64 {
+    let fee = (amount_in as u128 * 30).div_ceil(10_000) as u64;
+    let after = (amount_in - fee) as u128;
+    (reserve_out as u128 * after / (reserve_in as u128 + after)) as u64
+}
+
+#[test]
+fn creates_a_pool_with_vaults_its_authority_owns() {
+    let mut t = T::new();
+    t.create().unwrap();
+    let p = t.svm.get_account(&t.pool).unwrap();
+    assert_eq!((p.owner, p.data.len()), (t.id, 162));
+    assert_eq!(&p.data[..32], t.admin.pubkey().as_ref());
+    assert_eq!(&p.data[96..128], t.vault_a.as_ref());
+    for v in [t.vault_a, t.vault_b] {
+        let d = t.svm.get_account(&v).unwrap().data;
+        assert_eq!(&d[32..64], t.authority.as_ref(), "the vault belongs to the pool's authority");
+    }
+    assert!(t.create().is_err(), "one pool per pair");
+}
+
+#[test]
+fn swaps_both_ways_at_the_constant_product_price() {
+    let mut t = T::new();
+    t.create().unwrap();
+    t.deposit(100_000, 200_000).unwrap();
+    let (user, ua, ub) = t.user();
+    let want = expected_out(1_000, 100_000, 200_000);
+    t.swap(&user, ua, ub, 1_000, want, true, (t.vault_a, t.vault_b)).unwrap();
+    assert_eq!((amount(&t.svm, &ua), amount(&t.svm, &ub)), (9_000, want));
+    assert_eq!((amount(&t.svm, &t.vault_a), amount(&t.svm, &t.vault_b)), (101_000, 200_000 - want));
+
+    let back = expected_out(want, 200_000 - want, 101_000);
+    t.swap(&user, ub, ua, want, 0, false, (t.vault_b, t.vault_a)).unwrap();
+    assert_eq!(amount(&t.svm, &ua), 9_000 + back);
+    assert!(back < 1_000, "a round trip loses the fees");
+    // The product never shrinks.
+    assert!(amount(&t.svm, &t.vault_a) as u128 * amount(&t.svm, &t.vault_b) as u128 >= 100_000u128 * 200_000);
+}
+
+#[test]
+fn refuses_too_little_out() {
+    let mut t = T::new();
+    t.create().unwrap();
+    t.deposit(100_000, 200_000).unwrap();
+    let (user, ua, ub) = t.user();
+    let want = expected_out(1_000, 100_000, 200_000);
+    let err = t.swap(&user, ua, ub, 1_000, want + 1, true, (t.vault_a, t.vault_b)).unwrap_err();
+    assert!(err.contains("Custom(10)"), "{err}");
+    assert_eq!(amount(&t.svm, &ua), 10_000);
+}
+
+#[test]
+fn refuses_vaults_that_arent_the_pools() {
+    let mut t = T::new();
+    t.create().unwrap();
+    t.deposit(100_000, 200_000).unwrap();
+    let (user, ua, ub) = t.user();
+    // A "vault" of the attacker's that claims a huge reserve.
+    let fake = Address::new_unique();
+    let owner = user.pubkey();
+    t.token_account(fake, t.mint_a, owner, 1);
+    let err = t.swap(&user, ua, ub, 1_000, 0, true, (fake, t.vault_b)).unwrap_err();
+    assert!(err.contains("Custom(7)"), "{err}");
+    // The vaults the wrong way round.
+    let err = t.swap(&user, ua, ub, 1_000, 0, true, (t.vault_b, t.vault_a)).unwrap_err();
+    assert!(err.contains("Custom(7)"), "{err}");
+}
+
+#[test]
+fn only_the_admin_withdraws() {
+    let mut t = T::new();
+    t.create().unwrap();
+    t.deposit(100_000, 200_000).unwrap();
+    let mallory = Keypair::new();
+    t.svm.airdrop(&mallory.pubkey(), 1_000_000_000).unwrap();
+    let err = t.withdraw(&mallory, 100_000, 200_000).unwrap_err();
+    assert!(err.contains("Custom(5)"), "{err}");
+    let admin = t.admin.insecure_clone();
+    t.withdraw(&admin, 40_000, 50_000).unwrap();
+    assert_eq!((amount(&t.svm, &t.admin_a), amount(&t.svm, &t.admin_b)), (940_000, 850_000));
+}
+
+#[test]
+fn refuses_a_swap_on_an_empty_pool() {
+    let mut t = T::new();
+    t.create().unwrap();
+    let (user, ua, ub) = t.user();
+    let err = t.swap(&user, ua, ub, 1_000, 0, true, (t.vault_a, t.vault_b)).unwrap_err();
+    assert!(err.contains("Custom(9)"), "{err}");
+}

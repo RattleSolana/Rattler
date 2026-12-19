@@ -1,0 +1,95 @@
+{
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "instructions": [
+    {
+      "name": "create",
+      "discriminator": [0],
+      "accounts": [
+        { "name": "admin", "writable": true, "signer": true },
+        { "name": "pool", "writable": true },
+        { "name": "authority" },
+        { "name": "mint_a" },
+        { "name": "mint_b" },
+        { "name": "vault_a", "writable": true },
+        { "name": "vault_b", "writable": true },
+        { "name": "system_program" },
+        { "name": "token_program" },
+        { "name": "associated_token_program" }
+      ],
+      "args": []
+    },
+    {
+      "name": "deposit",
+      "discriminator": [1],
+      "accounts": [
+        { "name": "admin", "signer": true },
+        { "name": "pool" },
+        { "name": "admin_a", "writable": true },
+        { "name": "admin_b", "writable": true },
+        { "name": "vault_a", "writable": true },
+        { "name": "vault_b", "writable": true },
+        { "name": "token_program" }
+      ],
+      "args": [{ "name": "amount_a", "type": "u64" }, { "name": "amount_b", "type": "u64" }]
+    },
+    {
+      "name": "withdraw",
+      "discriminator": [2],
+      "accounts": [
+        { "name": "admin", "signer": true },
+        { "name": "pool" },
+        { "name": "authority" },
+        { "name": "vault_a", "writable": true },
+        { "name": "vault_b", "writable": true },
+        { "name": "to_a", "writable": true },
+        { "name": "to_b", "writable": true },
+        { "name": "token_program" }
+      ],
+      "args": [{ "name": "amount_a", "type": "u64" }, { "name": "amount_b", "type": "u64" }]
+    },
+    {
+      "name": "swap",
+      "discriminator": [3],
+      "accounts": [
+        { "name": "user", "signer": true },
+        { "name": "pool" },
+        { "name": "authority" },
+        { "name": "user_in", "writable": true },
+        { "name": "user_out", "writable": true },
+        { "name": "vault_in", "writable": true },
+        { "name": "vault_out", "writable": true },
+        { "name": "token_program" }
+      ],
+      "args": [{ "name": "amount_in", "type": "u64" }, { "name": "min_out", "type": "u64" }, { "name": "a_to_b", "type": "bool" }]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Pool",
+      "layout": "c",
+      "fields": [
+        { "name": "admin", "type": "pubkey" },
+        { "name": "mint_a", "type": "pubkey" },
+        { "name": "mint_b", "type": "pubkey" },
+        { "name": "vault_a", "type": "pubkey" },
+        { "name": "vault_b", "type": "pubkey" },
+        { "name": "bump", "type": "u8" },
+        { "name": "authority_bump", "type": "u8" }
+      ]
+    }
+  ],
+  "errors": [
+    { "code": 1, "name": "BadAccounts", "msg": "the wrong accounts, or one appears twice" },
+    { "code": 2, "name": "NotSigner", "msg": "a signer didn't sign" },
+    { "code": 3, "name": "WrongAddress", "msg": "an account isn't the program address it should be" },
+    { "code": 4, "name": "BadData", "msg": "the instruction data has the wrong length" },
+    { "code": 5, "name": "NotAdmin", "msg": "only the pool's admin may" },
+    { "code": 6, "name": "NotPool", "msg": "that isn't one of this program's pools" },
+    { "code": 7, "name": "WrongVault", "msg": "that isn't the pool's vault" },
+    { "code": 8, "name": "NotAMint", "msg": "that isn't an SPL Token mint" },
+    { "code": 9, "name": "NoLiquidity", "msg": "the pool is empty" },
+    { "code": 10, "name": "Slippage", "msg": "the swap would give less than min_out" },
+    { "code": 11, "name": "UnknownInstruction", "msg": "no instruction has that tag" }
+  ]
+}
