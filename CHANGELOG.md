@@ -15,6 +15,21 @@
   template creates its accounts with it; each create path has a prefund
   attack test. (The associated token program already handles this for
   token accounts.) Found by an independent review.
+* `staking` template, from the same review:
+  * The pool's address was ("pool", stake_mint, reward_mint), so the first
+    to create a pool for a pair of mints held it for good; it is now
+    ("pool", admin, stake_mint, reward_mint).
+  * A sole staker at the highest rate earned past u64 within months, and
+    adding it up aborted: claim and request_unstake failed for good,
+    locking the stake. Rewards now accrue only as far as the pool has been
+    funded (time unfunded isn't paid after the fact), `earned` saturates,
+    and a new `emergency_unstake` frees a stake without any reward maths,
+    forfeiting its rewards.
+  * Each update rounded the reward per token down and moved the clock on,
+    so anyone claiming every second against a large stake rounded every
+    reward away. The remainder is carried to the next update now, and the
+    scale is 10^18 rather than 10^12.
+  * The cooldown is at most 30 days.
 
 ### Fixed
 

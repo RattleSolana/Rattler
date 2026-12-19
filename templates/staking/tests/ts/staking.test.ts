@@ -20,7 +20,7 @@ test("rewards are shared by stake and time", () => {
   const [stakeMint, rewardMint] = [Keypair.generate().publicKey, Keypair.generate().publicKey];
   putMint(svm, stakeMint, Keypair.generate().publicKey);
   putMint(svm, rewardMint, Keypair.generate().publicKey);
-  const [pool] = findPoolAddress(programId, { stakeMint, rewardMint });
+  const [pool] = findPoolAddress(programId, { admin: admin.publicKey, stakeMint, rewardMint });
   const [authority] = findAuthorityAddress(programId, { pool });
   const stakeVault = ata(authority, stakeMint);
   const rewardVault = ata(authority, rewardMint);

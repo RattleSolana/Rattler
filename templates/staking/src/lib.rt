@@ -8,17 +8,28 @@
 //! Unstaking takes two steps: a request stops the tokens earning and starts
 //! a cooldown; after it, they can be taken out.
 //!
+//! Rewards accrue only as far as the pool has been funded: past that, the
+//! rate pays nothing until someone funds it again (from then on, not for
+//! the time in between). So every reward earned is in the reward vault,
+//! and no sum of rewards can grow past what was put in. Even so, nothing
+//! about rewards can keep a staker's tokens in: `emergency_unstake` starts
+//! the cooldown for all of a stake without adding up rewards, forfeiting
+//! what it earned.
+//!
 //!   0  create_pool(reward_rate, cooldown)  the admin's pool for a pair of mints
 //!   1  fund(amount)                        anyone adds reward tokens
 //!   2  open()                              a staker's stake account
 //!   3  stake(amount)
-//!   4  claim()                             rewards earned so far, as far as the pool holds them
+//!   4  claim()                             rewards earned so far
 //!   5  request_unstake(amount)             stops `amount` earning; starts the cooldown
 //!   6  unstake()                           takes the requested tokens out, once cooled down
+//!   7  emergency_unstake()                 all of it, forfeiting rewards; starts the cooldown
 //!
-//! Addresses: the pool ("pool", stake_mint, reward_mint); its authority
-//! ("authority", pool), which owns both vaults and signs for them; a
-//! staker's stake ("stake", pool, owner). The time is the clock sysvar's.
+//! Addresses: the pool ("pool", admin, stake_mint, reward_mint), so each
+//! admin has their own pool for a pair and nobody can take that address
+//! first; its authority ("authority", pool), which owns both vaults and
+//! signs for them; a staker's stake ("stake", pool, owner). The time is the
+//! clock sysvar's.
 
 use sol::*;
 
@@ -30,10 +41,16 @@ use rattle::pda;
 use rattle::sysvar;
 use rattle::token::*;
 
-/// Rewards per staked token are kept scaled by this, for precision.
-const SCALE: u128 = 1_000_000_000_000;
-/// The highest reward rate, per second: keeps the u128 sums in range.
+/// Rewards per staked token are kept scaled by this, for precision: 10^18,
+/// so even a pool with 2^60 tokens staked keeps most of a token's reward
+/// a second. With accrual capped by funding (under 2^64 tokens), every
+/// product of it stays under 2^124.
+const SCALE: u128 = 1_000_000_000_000_000_000;
+/// The highest reward rate, per second. Accrual is capped by funding, so
+/// this only keeps `rate x seconds` (and so `x SCALE`) far inside u128.
 const MAX_RATE: u64 = 1_000_000_000_000;
+/// The longest cooldown: 30 days, so tokens can't be locked for good.
+const MAX_COOLDOWN: u64 = 30 * 24 * 60 * 60;
 
 #[repr(C)]
 struct Pool {
@@ -51,6 +68,13 @@ struct Pool {
     last_update: u64,
     /// Rewards per staked token since the pool began, times SCALE.
     reward_per_token: u128,
+    /// What the division into reward_per_token left over, times SCALE:
+    /// carried into the next, so frequent updates lose nothing to rounding.
+    remainder: u128,
+    /// Reward tokens ever funded, and ever accrued to stakers: accrual
+    /// stops where funding ends.
+    funded: u128,
+    accrued: u128,
     authority_bump: u8,
 }
 
@@ -75,6 +99,8 @@ struct Stake {
 enum StakingError {
     /// The reward rate is above the most a pool pays a second.
     RateTooHigh,
+    /// The cooldown is longer than 30 days.
+    CooldownTooLong,
     /// An amount must be more than zero.
     ZeroAmount,
     /// The account isn't the pool's vault of that kind.
@@ -87,22 +113,35 @@ enum StakingError {
     NothingToUnstake,
 }
 
-/// Adds up the rewards since the last update into reward_per_token.
+/// Adds up the rewards since the last update into reward_per_token: the
+/// rate times the seconds, as far as funding goes, shared by stake. The
+/// division's remainder is carried to the next update rather than lost,
+/// so updating every second (anyone can) costs stakers nothing.
 fn update(p: &mut Pool, now: u64) {
     if now <= p.last_update {
         return;
     }
     if p.total_staked > 0 {
-        let paid = p.reward_rate as u128 * (now - p.last_update) as u128;
-        p.reward_per_token += mul_div_down_128(paid, SCALE, p.total_staked as u128);
+        let mut paid = p.reward_rate as u128 * (now - p.last_update) as u128;
+        let left = p.funded - p.accrued;
+        if paid > left {
+            paid = left;
+        }
+        p.accrued += paid;
+        let total = p.total_staked as u128;
+        let scaled = paid * SCALE + p.remainder;
+        p.reward_per_token += scaled / total;
+        p.remainder = scaled % total;
     }
     p.last_update = now;
 }
 
-/// Moves what `s` earned since it was last settled into `earned`.
+/// Moves what `s` earned since it was last settled into `earned`. With
+/// accrual capped by funding this can't pass u64; it saturates anyway.
 fn settle(p: &Pool, s: &mut Stake) {
     let gained = mul_div_down_128(s.amount as u128, p.reward_per_token - s.paid_per_token, SCALE);
-    s.earned += narrow(gained);
+    let earned = s.earned as u128 + gained;
+    s.earned = if earned > 0xffff_ffff_ffff_ffff { 0xffff_ffff_ffff_ffff } else { earned as u64 };
     s.paid_per_token = p.reward_per_token;
 }
 
@@ -118,7 +157,7 @@ struct CreatePool {
     #[signer]
     #[writable]
     admin: Account,
-    #[seeds("pool", stake_mint, reward_mint)]
+    #[seeds("pool", admin, stake_mint, reward_mint)]
     #[writable]
     pool: Account,
     #[seeds("authority", pool)]
@@ -159,12 +198,16 @@ fn create_pool(a: &CreatePool, reward_rate: u64, cooldown: u64) -> u64 {
     if reward_rate > MAX_RATE {
         return StakingError::RateTooHigh;
     }
+    if cooldown > MAX_COOLDOWN {
+        return StakingError::CooldownTooLong;
+    }
     pda::seed(0, "pool".as_ptr(), 4);
-    pda::seed(1, key(stake_mint), 32);
-    pda::seed(2, key(reward_mint), 32);
-    pda::with_bump(3, a.pool_bump as u8);
+    pda::seed(1, key(admin), 32);
+    pda::seed(2, key(stake_mint), 32);
+    pda::seed(3, key(reward_mint), 32);
+    pda::with_bump(4, a.pool_bump as u8);
     let space = 8 + Pool::SIZE;
-    let status = create_or_adopt(admin, pool, system, space, a.program_id, 4);
+    let status = create_or_adopt(admin, pool, system, space, a.program_id, 5);
     if status != 0 {
         return status;
     }
@@ -189,6 +232,9 @@ fn create_pool(a: &CreatePool, reward_rate: u64, cooldown: u64) -> u64 {
     p.total_staked = 0;
     p.last_update = 0;
     p.reward_per_token = 0;
+    p.remainder = 0;
+    p.funded = 0;
+    p.accrued = 0;
     p.authority_bump = a.authority_bump as u8;
     0
 }
@@ -197,17 +243,21 @@ fn create_pool(a: &CreatePool, reward_rate: u64, cooldown: u64) -> u64 {
 struct Fund {
     #[signer]
     funder: Account,
+    #[writable]
     pool: Account<Pool>,
     #[token(authority = funder)]
     #[writable]
     from: Account,
     #[writable]
     reward_vault: Account,
+    #[address("SysvarC1ock11111111111111111111111111111111")]
+    clock: Account,
     #[address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")]
     token_program: Account,
 }
 
-/// Adds `amount` reward tokens to the pool.
+/// Adds `amount` reward tokens to the pool. Rewards are added up to now
+/// first, so time the pool went unfunded isn't paid for after the fact.
 #[instruction(1)]
 fn fund(a: &Fund, amount: u64) -> u64 {
     let funder = adopt(a.funder as u64);
@@ -220,6 +270,8 @@ fn fund(a: &Fund, amount: u64) -> u64 {
     if !key_eq(key(reward_vault), a.pool.reward_vault.as_ptr()) {
         return StakingError::WrongVault;
     }
+    update(a.pool, sysvar::unix_timestamp(adopt(a.clock as u64)));
+    a.pool.funded += amount as u128;
     token_transfer(from, reward_vault, funder, token, amount, 0)
 }
 
@@ -436,4 +488,36 @@ fn unstake(a: &Unstake) -> u64 {
     s.unstaking = 0;
     authority_signs(a.pool_info.key.as_ptr(), p.authority_bump);
     token_transfer(stake_vault, to, authority, token, amount, 3)
+}
+
+#[accounts]
+struct EmergencyUnstake {
+    #[signer]
+    owner: Account,
+    #[writable]
+    pool: Account<Pool>,
+    #[seeds("stake", pool, owner)]
+    #[writable]
+    stake: Account<Stake>,
+    #[address("SysvarC1ock11111111111111111111111111111111")]
+    clock: Account,
+}
+
+/// Stops all of the stake earning and starts the cooldown, as
+/// request_unstake does, but without adding up rewards: what the stake
+/// earned is forfeited, and nothing here can fail on reward maths, so a
+/// staker's tokens can always come out. The rewards since the pool's last
+/// update go to the stakers who stay.
+#[instruction(7)]
+fn emergency_unstake(a: &EmergencyUnstake) -> u64 {
+    let p = a.pool;
+    let s = a.stake;
+    let now = sysvar::unix_timestamp(adopt(a.clock as u64));
+    p.total_staked -= s.amount;
+    s.unstaking += s.amount;
+    s.amount = 0;
+    s.earned = 0;
+    s.paid_per_token = p.reward_per_token;
+    s.unstake_at = now + p.cooldown;
+    0
 }

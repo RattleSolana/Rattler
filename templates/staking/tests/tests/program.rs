@@ -17,6 +17,7 @@ use solana_transaction::Transaction;
 const RATE: u64 = 10;
 const COOLDOWN: u64 = 100;
 const START: u64 = 1_000_000;
+const MAX_COOLDOWN: u64 = 30 * 24 * 60 * 60;
 
 fn system() -> Address {
     Address::default()
@@ -99,11 +100,21 @@ impl T {
         for m in [stake_mint, reward_mint] {
             svm.set_account(m, Account { lamports: 1_000_000_000, data: mint_data(), owner: token(), executable: false, rent_epoch: 0 }).unwrap();
         }
-        let pool = Address::find_program_address(&[b"pool", stake_mint.as_ref(), reward_mint.as_ref()], &id).0;
-        let authority = Address::find_program_address(&[b"authority", pool.as_ref()], &id).0;
-        let mut t = T { svm, id, admin, stake_mint, reward_mint, pool, authority, stake_vault: ata(&authority, &stake_mint), reward_vault: ata(&authority, &reward_mint) };
+        let unset = Address::default();
+        let mut t = T { svm, id, admin, stake_mint, reward_mint, pool: unset, authority: unset, stake_vault: unset, reward_vault: unset };
+        t.locate();
         t.set_time(START);
         t
+    }
+
+    /// The pool's addresses, from its admin and mints: ("pool", admin,
+    /// stake_mint, reward_mint), its authority and the authority's vaults.
+    fn locate(&mut self) {
+        let admin = self.admin.pubkey();
+        self.pool = Address::find_program_address(&[b"pool", admin.as_ref(), self.stake_mint.as_ref(), self.reward_mint.as_ref()], &self.id).0;
+        self.authority = Address::find_program_address(&[b"authority", self.pool.as_ref()], &self.id).0;
+        self.stake_vault = ata(&self.authority, &self.stake_mint);
+        self.reward_vault = ata(&self.authority, &self.reward_mint);
     }
 
     /// The admin adds `amount` reward tokens.
@@ -114,9 +125,10 @@ impl T {
         let admin = self.admin.insecure_clone();
         let accounts = vec![
             AccountMeta::new_readonly(admin.pubkey(), true),
-            AccountMeta::new_readonly(self.pool, false),
+            AccountMeta::new(self.pool, false),
             AccountMeta::new(from, false),
             AccountMeta::new(self.reward_vault, false),
+            AccountMeta::new_readonly(clock(), false),
             AccountMeta::new_readonly(token(), false),
         ];
         self.send(ix(1, &[amount]), accounts, &admin).unwrap();
@@ -279,15 +291,22 @@ fn unstakes_after_the_cooldown_and_stops_earning() {
 }
 
 #[test]
-fn pays_what_the_vault_holds_and_keeps_the_rest_owed() {
+fn rewards_stop_where_funding_ends_and_resume_when_funded() {
     let mut t = T::new(300);
     let alice = t.staker(1_000);
     t.stake(&alice, 100).unwrap();
-    t.set_time(START + 100);
+    t.set_time(START + 100); // 1,000 at the rate; 300 funded
     t.claim(&alice).unwrap();
     assert_eq!(t.amount(&alice.r), 300);
+    // Nothing more is owed: every reward earned is in the vault.
     let s = t.svm.get_account(&t.stake_address(&alice.key.pubkey())).unwrap().data;
-    assert_eq!(u64::from_le_bytes(s[8 + 88..8 + 96].try_into().unwrap()), 700, "still earned");
+    assert_eq!(u64::from_le_bytes(s[8 + 88..8 + 96].try_into().unwrap()), 0, "earned");
+    // Funded again at START + 200: the 100 unfunded seconds aren't paid.
+    t.set_time(START + 200);
+    t.fund(1_000);
+    t.set_time(START + 250);
+    t.claim(&alice).unwrap();
+    assert_eq!(t.amount(&alice.r), 300 + 500);
 }
 
 #[test]
@@ -387,19 +406,13 @@ fn refuses_a_token_account_as_a_mint_one_mint_twice_and_too_high_a_rate() {
     let (sm, admin) = (t.stake_mint, t.admin.pubkey());
     t.token_account(fake, sm, admin, 5);
     t.reward_mint = fake;
-    t.pool = Address::find_program_address(&[b"pool", t.stake_mint.as_ref(), fake.as_ref()], &t.id).0;
-    t.authority = Address::find_program_address(&[b"authority", t.pool.as_ref()], &t.id).0;
-    t.stake_vault = ata(&t.authority, &t.stake_mint);
-    t.reward_vault = ata(&t.authority, &fake);
+    t.locate();
     let err = t.create_pool(RATE, COOLDOWN).unwrap_err();
     assert!(err.contains("Custom(2011)") && err.contains("reward_mint"), "{err}");
 
     let mut t = T::new(0);
     t.reward_mint = t.stake_mint;
-    t.pool = Address::find_program_address(&[b"pool", t.stake_mint.as_ref(), t.stake_mint.as_ref()], &t.id).0;
-    t.authority = Address::find_program_address(&[b"authority", t.pool.as_ref()], &t.id).0;
-    t.stake_vault = ata(&t.authority, &t.stake_mint);
-    t.reward_vault = t.stake_vault;
+    t.locate();
     let err = t.create_pool(RATE, COOLDOWN).unwrap_err();
     // One mint as both: the compiler refuses an account passed twice.
     assert!(err.contains("Custom(2001)"), "{err}");
@@ -408,10 +421,7 @@ fn refuses_a_token_account_as_a_mint_one_mint_twice_and_too_high_a_rate() {
     let other = harness::address();
     t.svm.set_account(other, Account { lamports: 1_000_000_000, data: mint_data(), owner: token(), executable: false, rent_epoch: 0 }).unwrap();
     t.reward_mint = other;
-    t.pool = Address::find_program_address(&[b"pool", t.stake_mint.as_ref(), other.as_ref()], &t.id).0;
-    t.authority = Address::find_program_address(&[b"authority", t.pool.as_ref()], &t.id).0;
-    t.stake_vault = ata(&t.authority, &t.stake_mint);
-    t.reward_vault = ata(&t.authority, &other);
+    t.locate();
     let err = t.create_pool(1_000_000_000_001, COOLDOWN).unwrap_err();
     assert!(err.contains("error: RateTooHigh"), "{err}");
 }
@@ -435,4 +445,101 @@ fn attack_prefund_the_pool_and_stake_addresses() {
     t.set_time(START + 10);
     t.claim(&alice).unwrap();
     assert_eq!(t.amount(&alice.r), 100);
+}
+
+impl T {
+    fn emergency_unstake(&mut self, who: &Staker) -> Result<(), String> {
+        let accounts = vec![
+            AccountMeta::new_readonly(who.key.pubkey(), true),
+            AccountMeta::new(self.pool, false),
+            AccountMeta::new(self.stake_address(&who.key.pubkey()), false),
+            AccountMeta::new_readonly(clock(), false),
+        ];
+        self.send(ix(7, &[]), accounts, &who.key)
+    }
+}
+
+/// Before, the pool's address was ("pool", stake_mint, reward_mint): the
+/// first to create a pool for a pair of mints had it, and nobody else ever
+/// could. Now each admin's pool for a pair has its own address.
+#[test]
+fn attack_take_a_mint_pairs_pool_first() {
+    let mut t = T::bare();
+    let admin = t.admin.insecure_clone();
+    t.admin = harness::keypair();
+    t.svm.airdrop(&t.admin.pubkey(), 10_000_000_000).unwrap();
+    t.locate();
+    t.create_pool(1, MAX_COOLDOWN).unwrap();
+    t.admin = admin;
+    t.locate();
+    t.create_pool(RATE, COOLDOWN).unwrap();
+    let p = t.svm.get_account(&t.pool).unwrap().data;
+    assert_eq!(&p[8..40], t.admin.pubkey().as_ref());
+}
+
+/// A sole staker at the highest rate earned past u64 within months, and
+/// adding it up aborted: claim and request_unstake failed for good, and
+/// the stake was locked in. Accrual now stops where funding does.
+#[test]
+fn attack_rewards_past_u64_lock_the_stake() {
+    let mut t = T::bare();
+    t.create_pool(1_000_000_000_000, COOLDOWN).unwrap();
+    t.fund(1 << 63);
+    let alice = t.staker(1);
+    t.stake(&alice, 1).unwrap();
+    t.set_time(START + 100_000_000); // 10^20 at the rate
+    t.claim(&alice).unwrap();
+    assert_eq!(t.amount(&alice.r), 1 << 63);
+    t.request_unstake(&alice, 1).unwrap();
+    t.set_time(START + 100_000_000 + COOLDOWN);
+    t.unstake(&alice).unwrap();
+    assert_eq!(t.amount(&alice.s), 1);
+}
+
+/// Each update rounded reward_per_token's increase down and moved the
+/// clock on, so updating every second (anyone can, by claiming) against a
+/// large stake paid nobody anything. Now the remainder is carried, and
+/// the scale is finer.
+#[test]
+fn attack_update_every_second_to_round_rewards_away() {
+    let mut t = T::new(1_000_000);
+    let (alice, griefer) = (t.staker(1 << 50), t.staker(1));
+    t.stake(&alice, 1 << 50).unwrap();
+    t.stake(&griefer, 1).unwrap();
+    for s in 1..=100 {
+        t.set_time(START + s);
+        t.claim(&griefer).unwrap();
+    }
+    t.claim(&alice).unwrap();
+    // 1,000 paid over the 100 seconds, all but a token's rounding to alice.
+    assert!(t.amount(&alice.r) >= 999, "{}", t.amount(&alice.r));
+}
+
+/// Whatever the reward maths does, a stake can come out: emergency_unstake
+/// forfeits the rewards and doesn't add them up.
+#[test]
+fn emergency_unstake_forfeits_rewards_and_frees_the_tokens() {
+    let mut t = T::new(1_000_000);
+    let (alice, bob) = (t.staker(1_000), t.staker(1_000));
+    t.stake(&alice, 100).unwrap();
+    t.stake(&bob, 100).unwrap();
+    t.set_time(START + 100);
+    t.emergency_unstake(&alice).unwrap();
+    let err = t.unstake(&alice).unwrap_err();
+    assert!(err.contains("error: StillCoolingDown"), "{err}");
+    t.set_time(START + 100 + COOLDOWN);
+    t.unstake(&alice).unwrap();
+    assert_eq!(t.amount(&alice.s), 1_000);
+    t.claim(&alice).unwrap();
+    assert_eq!(t.amount(&alice.r), 0, "forfeited");
+    // Bob, the one staker left, earns everything since.
+    t.claim(&bob).unwrap();
+    assert!(t.amount(&bob.r) >= 500 + COOLDOWN * RATE - 1, "{}", t.amount(&bob.r));
+}
+
+#[test]
+fn refuses_a_cooldown_past_30_days() {
+    let mut t = T::bare();
+    let err = t.create_pool(RATE, MAX_COOLDOWN + 1).unwrap_err();
+    assert!(err.contains("error: CooldownTooLong"), "{err}");
 }
