@@ -53,7 +53,7 @@ the checks guarantee.
 | Anchor | Rattler | Notes |
 |---|---|---|
 | `pub fn name(ctx: Context<Ctx>, x: u64) -> Result<()>` | `#[instruction(N)] fn name(a: &Ctx, x: u64) -> u64` | Returns 0 for success or an error code. |
-| 8-byte instruction discriminator, `sha256("global:name")` | one byte, the `N` you choose | Not compatible with Anchor clients: use the generated client. |
+| 8-byte instruction discriminator, `sha256("global:name")` | one byte, the `N` you choose | See [Reusing an Anchor client](#reusing-an-anchor-client) before an upgrade. |
 | `ctx.accounts.x`, `ctx.bumps.x` | `a.x`, `a.x_bump` | |
 | `ctx.program_id` | `a.program_id` | The address of the 32-byte id. |
 | argument types | integers (`u8`…`u128`, `i8`…`i128`), `bool`, `Pubkey`, `[u8; N]` | No strings, vectors or options as arguments. |
@@ -82,12 +82,26 @@ the checks guarantee.
 
 | Anchor | Rattler | Notes |
 |---|---|---|
-| `anchor build` writes `target/idl/*.json` | `rattle build` writes `target/idl/<name>.json` | Its own format, not Anchor's: instructions, accounts with checks and seeds, types with offsets, errors. |
+| `anchor build` writes `target/idl/*.json` | `rattle build` writes `target/idl/<name>.json` | Rattle's format by default. For a compiler-generated IDL, [`rattle idl --format anchor`](clients.md) exports Anchor's format. |
 | `@coral-xyz/anchor` `Program` client | `rattle client` | A TypeScript file for `@solana/web3.js`: instruction builders that derive seeded accounts, account decoders, `find…Address`, error messages. [Clients](clients.md) |
 | `anchor test` (TypeScript, a local validator) | `rattle test` | Rust tests in Solana's VM via litesvm; no validator. |
 | `anchor deploy`, `anchor upgrade` | `rattle deploy`, `rattle upgrade` | Devnet. |
 | `anchor verify` | `rattle verify` | Rebuilds and compares byte for byte. |
 | `declare_id!` | the keypair in `target/deploy/` | `rattle keys` shows it. |
+
+## Reusing an Anchor client
+
+`rattle idl --format anchor` lets Anchor's TypeScript client read the
+interface. The instruction bytes stay the same. For example, the counter
+template exports `"discriminator": [1]` for `increment`. A client using
+that IDL sends one byte before the amount. A client using Anchor's
+default discriminator still sends eight.
+
+Before an in-place upgrade, replay the old client's instructions against
+both programs from the same account state. Compare account data and error
+codes. This [AMM example](https://github.com/0sumTX/rattle-draft-proof/pull/1)
+shows how a handwritten Rattle entrypoint can keep the Anchor program's
+instruction encoding.
 
 ## Not supported yet
 
@@ -95,7 +109,6 @@ Besides the rows marked above:
 
 * Strings, vectors and options in arguments or account data: data is
   fixed-size.
-* Anchor's IDL format and clients: use `rattle client`.
 * Upgrading an Anchor program in place to a Rattle one works only if you
   keep its instruction encoding, which Rattle's one-byte discriminators
   don't.
