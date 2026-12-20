@@ -48,7 +48,7 @@ rattle client                         # target/client/my-amm.ts
 | | |
 |---|---|
 | `rattle new <name> [--template counter\|blank\|token\|amm\|escrow\|vault\|staking\|multisig]` | a project: Rattle.toml, src/lib.rt, tests, README; every template declares its accounts and instructions, so the compiler writes the IDL |
-| `rattle build` | compiles to `target/deploy/<name>.so`; makes the program's keypair on first build; checks and copies the IDL |
+| `rattle build [--strict] [--quiet]` | compiles to `target/deploy/<name>.so`; makes the program's keypair on first build; checks and copies the IDL |
 | `rattle test` | builds, then runs the project's tests (litesvm) against the build |
 | `rattle deploy --cluster devnet --keypair payer.json` | deploys with the upgradeable loader, or upgrades if the program exists; mainnet only with `--i-know-this-is-mainnet` |
 | `rattle verify <program-id> --cluster devnet` | downloads the deployed program and compares it byte for byte with the build |
@@ -62,6 +62,23 @@ rattle client                         # target/client/my-amm.ts
 | `rattle clean [--all]` | removes build output, keeping the program keypair (its address) |
 | `rattle doctor` | checks cargo, rustc, node and the Solana CLI |
 
+## Build warnings
+
+A `requires` or `ensures` clause describes an intended property. The
+Solana compiler generates no proof or runtime check from it. It reports
+each unchecked annotation and each unused account group, including in
+imported files. Warnings go to standard error even with `--quiet`.
+
+New projects set `warnings = "deny"` under `[program]` in `Rattle.toml`.
+Projects without this setting default to `"warn"`. Use `rattle build --strict`
+or `rattle test --strict` to reject every warning on a single run. The same
+flag works on source builds for `bench`, `idl`, `client`, `deploy`, `upgrade`
+and `verify`. An existing IDL or program supplied with `client --idl` or
+`verify --so` cannot be checked for source warnings.
+
+For executable rules, see [Accounts](docs/accounts.md#declaring-them-instead)
+and the [security model](docs/security-model.md).
+
 ## Rattler and the compiler
 
 [rattlec](https://github.com/RattleSolana/rattlec) is the compiler:
@@ -73,7 +90,13 @@ everything around it, and has no language features of its own; see
 (`[workspace.dependencies]` in [Cargo.toml](Cargo.toml)), so a given
 `rattle` always builds the same bytes from the same source: that is what
 makes `rattle verify` work. To move to a newer compiler, change `rev`
-there, run `cargo update -p rattlec`, and run every check below.
+there, run `cargo update -p rattlec` here and in `std/tests`, and run every
+check below.
+
+A generated project's CI installs the release tag matching the CLI's
+version. When testing unreleased templates, use the same locally built
+CLI for creation and tests. Before publishing, check that the new CLI
+tag includes support for the settings in the generated `Rattle.toml`.
 
 ## Checks
 

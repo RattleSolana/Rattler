@@ -1,5 +1,5 @@
 //! Colour for terminal output: only when writing to a terminal, and never
-//! with NO_COLOR set (https://no-color.org).
+//! with `NO_COLOR` set (<https://no-color.org>).
 
 use std::io::IsTerminal;
 

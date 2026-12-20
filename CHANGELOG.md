@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+* Pinned the compiler to `0a267c9`. Unchecked specifications and
+  unused account groups produce warnings with source locations. Invalid
+  declarations fail even in projects that allow warnings.
+* All source builds support `--strict`. New projects deny warnings through
+  `Rattle.toml`. Existing projects show warnings by default, including
+  in quiet builds. See [build policy](docs/framework-vs-compiler.md).
+* The CLI uses the program, diagnostics and declared interface from one
+  compilation. IDL commands, clients, TypeScript tests and benchmarks
+  no longer reuse a previous build's IDL when declarations disappear.
+* The VS Code extension shows compiler warnings in the Problems panel.
+  The language server explains unchecked annotations on hover.
+
 ## 0.3.2 (2026-12-19)
 
 On rattlec 0.4.0 (f8f0eee). The second factory pilot (examples/auction),

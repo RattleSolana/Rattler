@@ -65,12 +65,12 @@ pub fn upgrade(args: &[String]) -> Result<(), String> {
 
 fn deploy(args: &[String], upgrade_only: bool) -> Result<(), String> {
     let command = if upgrade_only { "upgrade" } else { "deploy" };
-    let o = Opts::parse(args, &["cluster", "keypair", "program-keypair"], &["i-know-this-is-mainnet"])?;
+    let o = Opts::parse(args, &["cluster", "keypair", "program-keypair"], &["i-know-this-is-mainnet", "strict"])?;
     let cluster = o.get("cluster").ok_or(format!("`rattle {command}` needs --cluster (devnet, testnet, localnet or a URL)"))?;
     let url = cluster_url(cluster, o.has("i-know-this-is-mainnet"))?;
     let payer_path = o.get("keypair").ok_or(format!("`rattle {command}` needs --keypair <payer.json>, the account that pays"))?;
     let payer = read_keypair(Path::new(payer_path))?;
-    let project = crate::compile::run(&["--quiet".to_string()])?;
+    let project = crate::compile::build(&o, true)?;
     let program_kp = match o.get("program-keypair") {
         Some(p) => read_keypair(Path::new(p))?,
         None => read_keypair(&project.keypair_path())?,

@@ -9,6 +9,7 @@ use std::path::Path;
 /// The compiler, for what Rattler serves from it directly (the language
 /// server).
 pub use rattlec;
+pub use rattlec::WarningPolicy;
 
 /// The standard library, built in: a program's `mod rattle;` finds these
 /// files when there's no `rattle` folder next to its root file.
@@ -68,18 +69,45 @@ fn root(source: &Path) -> Result<(String, String), String> {
     Ok((root_name, src))
 }
 
-fn render(root_name: &str, e: rattlec::Error) -> String {
-    let rendered = e.render();
-    if e.file.is_some() { rendered } else { format!("{root_name}:{rendered}") }
+fn render(root_name: &str, mut e: rattlec::Error) -> String {
+    e.file.get_or_insert_with(|| root_name.to_string());
+    for other in &mut e.more {
+        other.file.get_or_insert_with(|| root_name.to_string());
+    }
+    e.render()
 }
 
 /// Compiles the program whose root file is `source` to an sBPF program's
 /// bytes, with the standard library available as `mod rattle;`. Errors are
-/// rendered with their file, line and a caret.
+/// rendered with their file, line and a caret. This byte-only helper drops
+/// warnings on success. Use [`build`] for user-facing builds.
 pub fn compile(source: &Path) -> Result<Vec<u8>, String> {
     let (root_name, src) = root(source)?;
-    let out = rattlec::compile_files(&root_name, &src, &mut reader(source), rattlec::Options::default()).map_err(|e| render(&root_name, e))?;
-    Ok(rattlec::elf::write(&out))
+    rattlec::compile_files(&root_name, &src, &mut reader(source), rattlec::Options::default())
+        .map(|out| rattlec::elf::write(&out))
+        .map_err(|e| render(&root_name, e))
+}
+
+/// A program and its diagnostics from the same compilation.
+#[must_use]
+#[derive(Debug)]
+pub struct Build {
+    pub program: Vec<u8>,
+    pub declared_idl: String,
+    pub warnings: Vec<String>,
+}
+
+/// Compile with a warning policy. In strict mode a warning is a build error
+/// before any program bytes, IDL or keypair are written.
+pub fn build(source: &Path, name: &str, policy: WarningPolicy) -> Result<Build, String> {
+    let (root_name, src) = root(source)?;
+    let result = rattlec::build_files(&root_name, &src, &mut reader(source), rattlec::Options::default(), policy)
+        .map_err(|e| render(&root_name, e))?;
+    Ok(Build {
+        program: rattlec::elf::write(&result.output),
+        declared_idl: result.idl(name),
+        warnings: result.warnings.into_iter().map(|w| render(&root_name, w)).collect(),
+    })
 }
 
 /// What compiles but is likely a mistake (such as a store into the memory

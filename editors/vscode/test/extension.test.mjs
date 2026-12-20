@@ -154,6 +154,18 @@ try {
   assert.ok(second.length > 0 && second[0].severity === vscode.DiagnosticSeverity.Error, JSON.stringify(second));
   assert.equal(second[0].range.start.line, 3);
 
+  if (real) {
+    diagnostics.delete(uri);
+    text = good.replace("fn go() {", "fn go() ensures { false } {");
+    version = 3;
+    handlers.change.forEach((f) => f({ document: doc }));
+    const warnings = await until("contract warning", () => diagnostics.get(uri));
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].severity, vscode.DiagnosticSeverity.Warning);
+    assert.equal(warnings[0].range.start.line, 6);
+    assert.match(warnings[0].message, /ensures.*unchecked/);
+  }
+
   // Formatting: an unformatted program gets one whole-document edit; a
   // formatted one, none.
   text = good.replace("fn go() {", "fn go() {   ");

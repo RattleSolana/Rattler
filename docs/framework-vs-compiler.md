@@ -33,22 +33,36 @@ reproducible: one `rattle` version, one compiler, the same bytes. A new
 Rattler release moves the pin forward after the full test suite (the
 standard library in the VM, every template, the clients) passes on it.
 
-## Today, and next
+## Executable declarations and specifications
 
-The compiler has `#[accounts]` declarations (checks generated from a struct
-of accounts), `#[instruction(N)]` dispatch and IDL output. So:
+Every template uses `#[accounts]` groups and `#[instruction(N)]` handlers.
+The compiler generates the dispatcher, the checks on loaded accounts and
+the IDL. Rattler uses that build's IDL, including its error names and
+messages, for clients, tests and benchmarks. A program with a manual
+entry point may supply its own `idl.json`. An old file in `target/idl`
+cannot substitute for either.
 
-* `rattle build` writes the compiler's IDL for a program that declares its
-  instructions, and falls back to a hand-kept idl.json otherwise;
-* the counter template is declared; the token and amm templates still
-  spell out their checks with `rattle::accounts`, and move over as the
-  declarations cover program addresses and token accounts;
-* `rattle::accounts::adopt` lets declared handlers use the standard
-  library's calls; `begin` and friends stay, for programs that want to do
-  it by hand.
+The compiler accepts specifications such as `requires` and `ensures`.
+It issues a warning at each unchecked annotation. The framework reports
+those warnings even for quiet builds, and takes the policy from
+`[program]` in `Rattle.toml`.
 
-Coming in the compiler: `#[error]` enums, whose codes and messages the IDL
-will carry into clients. The heap is shared: the standard library uses its
-first 2 KiB, the declarations its last 2 KiB.
+| Setting | Build result on a warning |
+|---|---|
+| `warnings = "deny"` (new projects) | Fail before writing the program, IDL or keypair |
+| `warnings = "warn"` or no setting (existing projects) | Show the warning and continue |
+| `--strict` on any source build | Fail regardless of the project setting |
+
+The framework uses the same policy for commands that build as part of
+another operation. An external program or IDL has no source diagnostics,
+so `verify --so` and `client --idl` cannot use `--strict`. Strict mode
+does not prove source properties. To enforce a rule, use a
+[declared check](accounts.md#declaring-them-instead) or write the guard
+in the handler and test both outcomes.
+
+The [security model](security-model.md) describes what the checks cover.
+`rattle::accounts::adopt` makes the loaded accounts available to standard
+library calls. `begin` remains available for programs that read their own
+input.
 
 See [ROADMAP.md](../ROADMAP.md).

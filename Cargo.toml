@@ -6,8 +6,7 @@ exclude = ["std/tests", "examples"]
 resolver = "2"
 
 [workspace.dependencies]
-# The compiler, pinned to the commit of RattleSolana/rattlec tagged
-# v0.4.0. To move to a newer compiler: change `rev`, run
-# `cargo update -p rattlec`, then the full test suite (see CONTRIBUTING
-# in README.md).
-rattlec = { git = "https://github.com/RattleSolana/rattlec", rev = "f8f0eee584b57490a6821973b0a8f91bdc2fa01c" }
+# The compiler revision includes declaration diagnostics and strict builds.
+# To update, change `rev` and run `cargo update -p rattlec` here and in
+# std/tests, then run the checks in README.md.
+rattlec = { git = "https://github.com/RattleSolana/rattlec", rev = "0a267c90ce2294e2fe6e182d9d79e863d09703ee" }

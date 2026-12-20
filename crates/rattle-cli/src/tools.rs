@@ -22,22 +22,16 @@ pub fn keys(args: &[String]) -> Result<(), String> {
 /// `--format anchor` gives it in Anchor's IDL format instead, from the
 /// compiler, with the program's address from its keypair.
 pub fn idl(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["out", "format"], &[])?;
-    let project = Project::here()?;
-    crate::compile::build(&project, true)?;
+    let o = Opts::parse(args, &["out", "format"], &["strict"])?;
+    let (project, idl) = crate::compile::with_idl(&o, true)?;
     let text = match o.get("format").unwrap_or("rattle") {
-        "rattle" => {
-            let path = project.idl_path();
-            std::fs::read_to_string(&path).map_err(|_| {
-                "this program has no IDL: declare its instructions (#[instruction(N)] with #[accounts]) or keep an idl.json".to_string()
-            })?
-        }
+        "rattle" => idl,
         "anchor" => {
             if project.idl_source().exists() {
                 return Err("--format anchor needs the IDL the compiler writes from the program's declarations, not a kept idl.json".into());
             }
             let id = crate::deploy::read_keypair(&project.keypair_path())?.pubkey();
-            let mut json = rattle_build::anchor_idl(&project.source, &project.name, &id.to_string())?;
+            let mut json = rattle_build::rattlec::anchor_idl::from_idl(&idl, &id.to_string(), "0.1.0")?;
             if !json.ends_with('\n') {
                 json.push('\n');
             }

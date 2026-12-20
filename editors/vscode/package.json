@@ -51,7 +51,7 @@
     "problemMatchers": [
       {
         "name": "rattle",
-        "label": "Rattle compiler errors",
+        "label": "Rattle compiler errors and warnings",
         "owner": "rattle",
         "source": "rattle",
         "applyTo": "allDocuments",
@@ -61,11 +61,12 @@
           "${workspaceFolder}"
         ],
         "pattern": {
-          "regexp": "^rattle: (.+?):(\\d+):(\\d+): (.*)$",
-          "file": 1,
-          "line": 2,
-          "column": 3,
-          "message": 4
+          "regexp": "^(?:(?:rattle|(warning)): |(?=\\S.*\\.rt:))(.+?):(\\d+):(\\d+): (.*)$",
+          "severity": 1,
+          "file": 2,
+          "line": 3,
+          "column": 4,
+          "message": 5
         }
       }
     ],

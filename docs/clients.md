@@ -7,6 +7,12 @@ prints it); a program that parses its input by hand keeps an `idl.json`,
 which `rattle build` checks and copies there. `rattle client` turns it into
 a TypeScript client.
 
+The `idl`, `client`, `test --ts` and `bench` commands use the interface
+from the current build. They fail if the program has no instructions and
+no project `idl.json`, even when an older interface remains in `target/idl`.
+`rattle client --strict` requires a source build. An explicit `--idl` file
+contains no evidence about source warnings.
+
 ```console
 rattle client                      # target/client/<name>.ts
 rattle client --idl x.json --out src/x.ts

@@ -4,6 +4,7 @@
 //! [program]
 //! name = "counter"          # the .so is target/deploy/counter.so
 //! source = "src/lib.rt"     # optional; this is the default
+//! warnings = "deny"         # optional; defaults to "warn" for existing projects
 //!
 //! [test]
 //! command = "cargo test --release"   # optional; run in tests/
@@ -12,6 +13,7 @@
 //! Only `key = "value"` lines in these two tables are read; anything else
 //! is an error, so a typo doesn't pass silently.
 
+use rattle_build::WarningPolicy;
 use std::path::{Path, PathBuf};
 
 pub struct Project {
@@ -19,6 +21,7 @@ pub struct Project {
     pub name: String,
     pub source: PathBuf,
     pub test_command: Option<String>,
+    pub warnings: WarningPolicy,
 }
 
 impl Project {
@@ -43,6 +46,7 @@ impl Project {
     fn load(root: &Path, text: &str) -> Result<Project, String> {
         let mut table = String::new();
         let (mut name, mut source, mut test_command) = (None, None, None);
+        let mut warnings = None;
         for (n, raw) in text.lines().enumerate() {
             let line = raw.split(" #").next().unwrap_or("").trim();
             if line.is_empty() || line.starts_with('#') {
@@ -62,6 +66,16 @@ impl Project {
             match (table.as_str(), k) {
                 ("program", "name") => name = Some(v.to_string()),
                 ("program", "source") => source = Some(v.to_string()),
+                ("program", "warnings") => {
+                    if warnings.is_some() {
+                        return Err(format!("{}: duplicate `warnings` setting", at()));
+                    }
+                    warnings = Some(match v {
+                        "deny" => WarningPolicy::Deny,
+                        "warn" => WarningPolicy::Warn,
+                        _ => return Err(format!("{}: `warnings` must be \"deny\" or \"warn\"", at())),
+                    });
+                }
                 ("test", "command") => test_command = Some(v.to_string()),
                 _ => return Err(format!("{}: unknown key `{k}` in [{table}]", at())),
             }
@@ -73,6 +87,7 @@ impl Project {
             source: root.join(source.unwrap_or_else(|| "src/lib.rt".into())),
             name,
             test_command,
+            warnings: warnings.unwrap_or_default(),
         })
     }
 
@@ -129,6 +144,8 @@ mod tests {
             ("[program]\nname = a\n", "double quotes"),
             ("[test]\ncommand = \"x\"\n", "needs a name"),
             ("[program]\nname = \"Bad Name\"\n", "isn't a usable program name"),
+            ("[program]\nname = \"demo\"\nwarnings = \"ignore\"\n", "`warnings` must be"),
+            ("[program]\nname = \"demo\"\nwarnings = \"deny\"\nwarnings = \"warn\"\n", "duplicate `warnings`"),
         ] {
             let e = Project::load(Path::new("/p"), text).err().unwrap();
             assert!(e.contains(want), "{text}: {e}");

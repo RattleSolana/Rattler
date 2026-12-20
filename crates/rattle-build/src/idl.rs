@@ -713,8 +713,8 @@ pub const SAMPLE: &str = r#"{
   "errors": [{ "code": 6, "name": "Slippage", "msg": "less out than \"min\"" }]
 }"#;
 
-/// What compiler 0.3.0 writes for #[init(payer)], #[close], #[has_one],
-/// #[realloc] and #[event].
+/// What compiler 0.3.0 writes for `#[init(payer)]`, `#[close]`, `#[has_one]`,
+/// `#[realloc]` and `#[event]`.
 pub const V3_SAMPLE: &str = r#"{ "idl": "rattle/0.1", "name": "x",
       "instructions": [
         { "name": "open", "discriminator": 0, "args": [], "accounts": [

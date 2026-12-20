@@ -3,6 +3,8 @@
 [program]
 name = "{{name}}"
 source = "src/lib.rt"
+# Fail on unchecked proof annotations and other compiler warnings.
+warnings = "deny"
 
 [test]
 command = "cargo test --release"

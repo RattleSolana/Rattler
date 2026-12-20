@@ -1,9 +1,11 @@
 //! `rattle authority`: who can upgrade a deployed program, and handing that
 //! power on or giving it up.
 //!
+//! ```text
 //!   rattle authority show [<program-id>] --cluster <c>
 //!   rattle authority transfer [<program-id>] --to <address> --cluster <c> --keypair <authority.json>
 //!   rattle authority make-immutable [<program-id>] --cluster <c> --keypair <authority.json>
+//! ```
 //!
 //! A program deployed with the upgradeable loader (as `rattle deploy`
 //! does) has an upgrade authority: one key that can replace its code at

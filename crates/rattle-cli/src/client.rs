@@ -352,19 +352,27 @@ export function explainError(e: unknown): { code: number; name?: string; msg?: s
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["idl", "out"], &["ts"])?;
-    let (idl_path, out_path): (std::path::PathBuf, std::path::PathBuf) = match (o.get("idl"), o.get("out")) {
-        (Some(i), Some(out)) => (i.into(), out.into()),
-        (i, out) => {
-            let project = crate::compile::run(&["--quiet".to_string()])?;
-            let idl = i.map(Into::into).unwrap_or_else(|| project.idl_path());
-            let out = out.map(Into::into).unwrap_or_else(|| project.root.join("target").join("client").join(format!("{}.ts", project.name)));
-            (idl, out)
-        }
+    let o = Opts::parse(args, &["idl", "out"], &["ts", "strict"])?;
+    if o.has("strict") && o.get("idl").is_some() {
+        return Err("--strict needs a source build. Omit --idl to use the project's IDL".into());
+    }
+    let (text, out_path) = if let Some(path) = o.get("idl") {
+        let out = match o.get("out") {
+            Some(out) => out.into(),
+            None => {
+                let project = crate::compile::build(&o, true)?;
+                project.root.join("target/client").join(format!("{}.ts", project.name))
+            }
+        };
+        let text = std::fs::read_to_string(path).map_err(|e| format!("can't read the IDL {path}: {e}"))?;
+        (text, out)
+    } else {
+        let (project, text) = crate::compile::with_idl(&o, true)?;
+        let out = o.get("out").map(Into::into)
+            .unwrap_or_else(|| project.root.join("target/client").join(format!("{}.ts", project.name)));
+        (text, out)
     };
-    let text = std::fs::read_to_string(&idl_path)
-        .map_err(|e| format!("can't read the IDL {}: {e} (`rattle build` copies a project's idl.json there)", idl_path.display()))?;
-    let idl = Idl::parse(&text).map_err(|e| format!("{}: {e}", idl_path.display()))?;
+    let idl = Idl::parse(&text).map_err(|e| format!("the IDL: {e}"))?;
     if let Some(parent) = out_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }

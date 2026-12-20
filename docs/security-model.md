@@ -7,6 +7,22 @@ states each check exactly; [Accounts](accounts.md) shows them in use.
 
 Rattler and the compiler are young and **not audited**. Use them on devnet.
 
+## Where checks run
+
+The dispatcher loads the `#[accounts]` group named by each
+`#[instruction(N)]` handler. With a manual entry point, call
+`Group::load(input)` on every path that needs those checks.
+Rattler warns about unused groups, but a conditional load counts as a
+use. Extra accounts beyond the declared fields need their own checks.
+
+A `requires` or `ensures` clause, a proof attribute such as `#[total]`,
+a `ghost` block or a `prove!` statement produces a warning. No prover
+runs. No runtime check comes from that text. New projects reject all
+compiler warnings. Use `rattle test --strict` for an existing project
+or set `warnings = "deny"` in the `[program]` section of `Rattle.toml`.
+A failed strict build leaves previous artifacts in place. Always check
+the command's exit status.
+
 ## What the generated checks guarantee
 
 Before your handler runs, the generated entry point refuses the
@@ -34,21 +50,26 @@ unless:
     under the same token program as its mint.
   * Neither can be passed as the other, and neither can be a multisig
     (2011 for the wrong kind of account, 2012 uninitialized, 2013 frozen).
-* **`#[init]` makes a new account.** Every byte of its data is zero, and
+* **Stored keys and conditions match.** `#[has_one(authority)]`
+  compares the data's authority with that account's key (2017).
+  `#[constraint(..)]` checks an executable condition on loaded accounts
+  (2018). Each may specify a custom error. Require `#[signer]` on the
+  authority separately.
+* **`#[init]` checks fresh data.** Every byte of its data is zero, and
   it is bound to the caller: it is `#[signer]` (a fresh keypair account,
   created in the same transaction) or `#[seeds(..)]` (an address only this
   program can sign for). Loading then writes the discriminator.
+  `#[init(payer = user)]` also creates or adopts the account.
 
 The attack tests in each template (`tests/` of `rattle new --template
 escrow`, say) pass the wrong account for each check and expect its code.
 
 ## What they don't guarantee
 
-* **Your program's logic.** The checks are about the accounts you were
-  passed, not what you do with them. Who may call an instruction (an admin
-  field compared with a signer), amounts, rounding, slippage and state
-  transitions are yours: each template shows one way, with its own
-  `#[error]`s.
+* **Your program's logic.** Choose who may call each instruction and
+  implement checks for amounts, rounding, slippage and state transitions.
+  For example, a signer can be anyone unless you also bind their key
+  to the expected authority. See the [counter example](accounts.md#declaring-them-instead).
 * **Token-2022 extensions.** By default `#[mint]` and `#[token]` accept
   Token-2022 accounts with extensions, and several change what a transfer
   means:
@@ -62,14 +83,10 @@ escrow`, say) pass the wrong account for each check and expect its code.
   to accept only plain 82- and 165-byte accounts. If you take extensions,
   read the ones that matter to you and measure balances before and after a
   transfer, rather than trusting the amount you sent.
-* **That creating an account succeeds.** An address can be given lamports
-  before your program creates an account there. The system program's
-  `create_account` then fails, so whoever pays first can block a seeded
-  account whose seeds they can guess. This is a denial of service, not a
-  takeover: `#[init]` binds the account to a signer or to seeds either way.
-  Where that matters, put something the caller chooses in the seeds (an
-  `args.id`, their key) or fund the address with transfer, allocate and
-  assign.
+* **Account funding.** `#[init(payer = user)]` can adopt a prefunded
+  system account, top up its balance, allocate space and assign it.
+  The payer still needs sufficient funds and must sign. A manual
+  creation path must handle prefunded addresses itself.
 * **One meaning per type name across modules.** An `Account<T>`'s
   discriminator comes from `T`'s name without its module, so
   `treasury::State` and `notes::State` would share one. The compiler
@@ -80,10 +97,11 @@ escrow`, say) pass the wrong account for each check and expect its code.
 * **The programs you call.** A call goes to the program id you give it.
   Declare program accounts with `#[address(..)]` so a lookalike is
   refused, as the templates do for the system and token programs.
-* **Closed accounts.** Closing one (`token_close_account`, or moving out
-  all of a program account's lamports) doesn't erase it within the same
-  transaction. Zero the data, or check that it can't be reused, before you
-  rely on it being gone.
+* **Manual account closure.** Moving an account's balance alone can
+  leave its data readable within a transaction. The generated
+  `#[close(to = user)]` step runs after a successful handler, transfers
+  the balance, clears the data and releases ownership. A manual close
+  must handle reuse explicitly.
 
 ## Versions
 

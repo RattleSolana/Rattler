@@ -10,7 +10,6 @@
 //! `--max-regression` percent (default 5).
 
 use crate::compile;
-use crate::project::Project;
 use crate::Opts;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -99,7 +98,7 @@ pub fn compare(now: &Value, base: &Value, limit: f64) -> (Vec<String>, bool) {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["save", "baseline", "max-regression"], &["json"])?;
+    let o = Opts::parse(args, &["save", "baseline", "max-regression"], &["json", "strict"])?;
     if let Some(p) = o.positional.first() {
         return Err(format!("`rattle bench` takes no arguments (got `{p}`); run it in the project"));
     }
@@ -108,10 +107,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         None => 5.0,
     };
     let quiet = o.has("json");
-    let project = Project::here()?;
-    compile::build(&project, true)?;
+    let (project, idl_text) = compile::with_idl(&o, true)?;
     let size = std::fs::metadata(project.so_path()).map_err(|e| e.to_string())?.len();
-    let idl_text = std::fs::read_to_string(project.idl_path()).map_err(|e| format!("can't read the IDL {}: {e}", project.idl_path().display()))?;
     let idl = rattle_build::idl::Idl::parse(&idl_text).map_err(|e| format!("the IDL: {e}"))?;
     let names: Vec<(u8, String)> = idl.instructions.iter().filter_map(|i| Some((*i.discriminator.first()?, i.name.clone()))).collect();
 

@@ -14,6 +14,13 @@ rattle verify <program-id> --cluster devnet   # deployed bytes == this source?
 rattle client                                 # TypeScript client from the IDL
 ```
 
+The project sets `warnings = "deny"` in `Rattle.toml`. Its builds fail
+on unused account groups, unchecked specifications and other compiler
+warnings. Write runtime rules as executable checks. For example,
+`#[signer]` checks a signature, `#[has_one(authority)]` compares a stored
+authority with that account, and a handler can reject a zero amount.
+A `requires` or `ensures` clause documents a property without enforcing it.
+
 * `src/lib.rt`: the program. `mod rattle;` loads Rattler's standard library.
 * The IDL (`target/idl/{{name}}.json`, for clients; `rattle idl` prints
   it): the compiler writes it from the program's declarations

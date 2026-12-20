@@ -9,10 +9,12 @@ Editor support for Rattle (`.rt`), the language of
 * **Snippets:** `program` (a new program), `accounts` (an `#[accounts]`
   struct), `instruction`, `error` (an `#[error]` enum), `transfer` (a token
   transfer through the token program) and `transfer-sol`.
-* **Errors as problems:** the commands **Rattle: Build** and
+* **Build diagnostics.** The commands **Rattle: Build** and
   **Rattle: Test** run `rattle build` and `rattle test` in the workspace,
-  and each compile error (`rattle: file:line:col: message`) appears in the
-  Problems panel and under the code. The tasks are also under
+  and show compile errors and warnings in the Problems panel and under
+  the code. The language server warns about unchecked specifications
+  and unused account groups as you type. Projects with `warnings = "deny"`
+  turn these warnings into build errors. The tasks are also under
   *Terminal → Run Task → rattle*, and the `$rattle` problem matcher can be
   used in your own `tasks.json`:
 

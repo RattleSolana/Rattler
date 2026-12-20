@@ -27,7 +27,8 @@ USAGE:
 COMMANDS:
     new <name> [--template counter|blank|token|amm|escrow|vault|staking|multisig]
                     Create a project: Rattle.toml, src/lib.rt, tests, an IDL
-    build           Compile the project to target/deploy/<name>.so (and copy
+    build [--strict] [--quiet]
+                    Compile the project to target/deploy/<name>.so (and copy
                     its IDL to target/idl/<name>.json)
     test [--ts]     Build, then run the project's tests in Solana's VM: the
                     Rust tests, or with --ts the TypeScript ones in tests/ts
@@ -70,6 +71,10 @@ COMMANDS:
                     --all also removes the tests' build folder
     doctor          Check the tools rattle uses
     help            Show this
+
+Use --strict with build, test, bench, idl, client, deploy, upgrade or verify
+to fail on warnings, including unchecked proof annotations. New projects
+set warnings = \"deny\" in [program]. Strict mode requires a source build.
 
 Run commands inside a project (a folder with Rattle.toml, or below one).
 Docs: https://github.com/RattleSolana/Rattler/tree/main/docs

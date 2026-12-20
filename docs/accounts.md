@@ -81,39 +81,64 @@ program, within the runtime's rules:
 
 ## Declaring them instead
 
-The compiler can write all of the above for you. Declare an instruction's
-accounts as a struct, and its handler:
+Declare the accounts an instruction needs and bind the expected authority
+to its signer. The handler still checks the amount.
 
 ```rust
+#[repr(C)]
+struct Counter {
+    authority: Pubkey,
+    count: u64,
+}
+
+#[error]
+enum CounterError { ZeroAmount }
+
 #[accounts]
 struct Increment {
     #[writable]
-    counter: Account<Counter>,     // owned by this program, data at least a Counter
+    #[has_one(authority)]
+    counter: Account<Counter>,
     #[signer]
     authority: Account,
 }
 
 #[instruction(1)]
-fn increment(a: &Increment, amount: u64) -> u64 {
+fn increment(a: &mut Increment, amount: u64) -> u64 {
+    if amount == 0 { return CounterError::ZeroAmount; }
     a.counter.count += amount;
     0
 }
 ```
 
-The compiler generates the entry point: it dispatches on the first byte of
-the instruction data, checks the data's length, loads the accounts, refuses
-duplicates, checks each attribute, and decodes the arguments:
+The generated entry point selects the handler by the first byte, decodes
+its arguments and loads its accounts. Here `#[signer]` requires a signature.
+`#[has_one(authority)]` also requires that account's key to match the
+counter's stored authority. Both checks run before `increment`. Replacing
+the amount guard with `requires { amount > 0 }` would remove the runtime
+check and produce a compiler warning.
 
 | Attribute | Checks |
 |---|---|
-| `#[signer]`, `#[writable]` | the account signed; it was passed writable |
+| `#[signer]`, `#[writable]` or `#[mut]` | require the signer or writable flag, respectively |
 | `#[owner(program)]`, `#[owner("..")]` | who owns it (`Account<T>` defaults to this program) |
 | `#[address("..")]` | it is that address |
-| `#[seeds("vault", user)]` | it is this program's address for these seeds (strings, or other accounts' keys); its bump is `a.vault_bump` |
+| `#[seeds("vault", user, args.id)]` | derive this program's address from literals, account keys or instruction arguments. For a field named `vault`, the bump is `a.vault_bump` |
 | `#[mint]` | it is an initialized SPL token mint (Token or Token-2022): never a token account or a multisig |
 | `#[token(mint = m, authority = u)]` | it is an initialized, unfrozen token account, under its mint's token program, of mint `m`, owned by `u` (each optional; `allow_frozen` accepts a frozen one, `no_extensions` refuses Token-2022 extensions) |
 | `#[discriminator(N)]` | its data starts with `N` instead of its type's discriminator (never 0, never another type's; needed where two types share a name) |
 | `#[init]` | an `Account<T>` being made a `T`: all of its data is still 0, and loading writes the discriminator; it must also be `#[signer]` (a new keypair account) or `#[seeds(..)]` |
+| `#[init(payer = user)]` | create or adopt the account before initialisation, funded by `user` |
+| `#[has_one(authority)]` | match the stored key against account `authority` |
+| `#[constraint(!vault.locked)]` | check the expression after loading the accounts |
+| `#[realloc(space = N, payer = user, zero)]` | resize during loading, zero new bytes and settle any rent refund after success |
+| `#[close(to = user)]` | after success, transfer the balance to `user`, clear the data and release ownership |
+
+A declaration alone runs no checks. A manual entry point must call
+`Group::load(input)`. The compiler warns if no call from the entry point
+reaches the loader. A conditional call counts, so ensure each path that
+needs the checks actually runs them. Argument seeds, payer-funded
+initialisation, resizing and closing require `#[instruction]` dispatch.
 
 Every `Account<T>` starts with its type's discriminator, the first 8 bytes
 of SHA-256(`"account:T"`), and the `T` follows at byte 8: so an account of
@@ -126,22 +151,21 @@ set_discriminator(counter, "account:Counter");
 let c = Counter::at(typed_data(counter));   // the Counter, after the 8 bytes
 ```
 
-A failed check returns its own code (2000 and up) and logs which account
-failed and why. The checks run in this order, and the first to fail
-gives the code:
+When an account check fails, the program logs the reason and returns
+the corresponding code. The first failing check determines the result.
 
-1. the number of accounts (2000);
-2. each account in the order the struct declares them: passed twice
-   (2001), `#[signer]` (2002), `#[writable]` (2003), then its own: still
-   empty for `#[init]` (2015), `#[address]` (2006), the owner (2004), the
-   size (2005), and the discriminator (2007, or all zeros for `#[init]`,
-   2014);
-3. again in order, what involves other accounts or the arguments: a
-   `#[mint]`'s or `#[token]`'s owner, kind, state and fields (2004, 2011,
-   2012, 2013, 2009, 2010), then `#[seeds]` (2008);
-4. once all are loaded, `#[has_one]` (2017, or the error given) and
-   `#[constraint]` (2018), in order;
-5. the handler; then `#[close]` (2016 if an account closes into itself).
+1. Check that enough accounts were supplied (2000).
+2. For each declared field check duplicates (2001), signer (2002) and
+   writability (2003). Check a fixed address (2006), owner (2004), size
+   (2005) and discriminator (2007) where required. Initialisation has
+   separate freshness checks (2014 and 2015).
+3. Check token and mint properties (2004 and 2009–2013), then seeds (2008)
+   for each field. Perform any required creation or resizing (2019 for
+   excessive growth) during loading. Write initial discriminators.
+4. For each loaded account, check `#[has_one]` (2017) followed by
+   `#[constraint]` (2018). Either may specify its own error code.
+5. Run the handler. After success the dispatcher settles any resizing
+   refunds and handles `#[close]` (2016 if an account closes into itself).
 
 So a `#[token]` account of the wrong mint fails with 2009 before an
 `Account<T>`'s `has_one` is looked at, and an account too small for its

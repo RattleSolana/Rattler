@@ -40,14 +40,17 @@ pub fn compare(data: &[u8], built: &[u8]) -> Verdict {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["cluster", "so"], &[])?;
+    let o = Opts::parse(args, &["cluster", "so"], &["strict"])?;
+    if o.has("strict") && o.get("so").is_some() {
+        return Err("--strict needs a source build. Omit --so to compile the project".into());
+    }
     let id = o.positional.first().ok_or("`rattle verify` needs the program id")?;
     let id = Address::from_str(id).map_err(|_| format!("`{id}` isn't a Solana address"))?;
     let url = crate::deploy::cluster_url(o.get("cluster").ok_or("`rattle verify` needs --cluster")?, true)?;
     let built = match o.get("so") {
         Some(path) => std::fs::read(path).map_err(|e| format!("can't read {path}: {e}"))?,
         None => {
-            let project = crate::compile::run(&["--quiet".to_string()])?;
+            let project = crate::compile::build(&o, true)?;
             std::fs::read(project.so_path()).map_err(|e| e.to_string())?
         }
     };
