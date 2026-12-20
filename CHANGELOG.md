@@ -4,7 +4,7 @@
 
 ### Security
 
-* Pinned the compiler to `0a267c9`. Unchecked specifications and
+* Pinned the compiler to `5f2bfc3`. Unchecked specifications and
   unused account groups produce warnings with source locations. Invalid
   declarations fail even in projects that allow warnings.
 * All source builds support `--strict`. New projects deny warnings through
@@ -15,6 +15,14 @@
   no longer reuse a previous build's IDL when declarations disappear.
 * The VS Code extension shows compiler warnings in the Problems panel.
   The language server explains unchecked annotations on hover.
+
+### Source proofs
+
+* [`rattle prove`](docs/source-proofs.md) checks contracts of pure
+  functions with Z3, using the same sources and standard library as a
+  project build. Use `--function` to select a function and `--emit-smt2`
+  to export the queries. Reports include the scope and input witnesses.
+  This command leaves build warnings and deployment files unchanged.
 
 ## 0.3.2 (2026-12-19)
 

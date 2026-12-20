@@ -55,7 +55,8 @@ New projects reject compiler warnings through `warnings = "deny"` under
 `[program]` in `Rattle.toml`. For older projects use `rattle test --strict`
 to try the same policy. An unchecked `requires` or `ensures` needs an
 executable check if the program relies on it. See the
-[security model](security-model.md).
+[security model](security-model.md). To check a pure helper's contract
+separately, try [`rattle prove`](source-proofs.md).
 
 The first build makes `target/deploy/my-counter-keypair.json`: the
 program's address. Keep it, and keep it out of git (the project's

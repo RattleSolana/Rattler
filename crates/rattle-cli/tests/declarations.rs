@@ -208,3 +208,112 @@ fn a_new_project_treats_warnings_as_errors() {
         !build.status.success() && String::from_utf8_lossy(&build.stderr).contains("unchecked")
     );
 }
+
+#[test]
+fn prove_checks_the_project_without_a_build_or_a_keypair() {
+    let p = ProjectDir::new("proof", "warnings = \"deny\"");
+    let out = p.run(&["prove", "--function", "run"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && err.contains("no proof obligations"),
+        "{err}"
+    );
+    for args in [
+        vec![
+            "prove",
+            "--function",
+            "logic::run",
+            "--function",
+            "logic::run",
+        ],
+        vec!["prove", "logic::run"],
+        vec!["prove", "--function", "--emit-smt2"],
+        vec!["prove", "--strict"],
+        vec!["prove", "--emit-smt2", "a", "--emit-smt2", "b"],
+    ] {
+        let out = p.run(&args);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("rattle prove"),
+            "{args:?}: {err}"
+        );
+    }
+    fs::write(
+        p.0.join("src/logic.rt"),
+        "pub fn run() -> u64\n requires { missing > 0 }\n{ 0 }",
+    )
+    .unwrap();
+    let out = p.run(&["prove", "--emit-smt2", "Invalid.smt2"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success()
+            && err.contains("logic.rt:2:")
+            && err.contains("unknown contract name"),
+        "{err}"
+    );
+    assert!(!p.0.join("Invalid.smt2").exists());
+    assert!(!p.0.join("target").exists());
+}
+
+#[test]
+#[ignore = "needs Z3"]
+fn proves_across_project_files_and_the_bundled_standard_library() {
+    let p = ProjectDir::new("smt", "warnings = \"deny\"");
+    let guide = include_str!("../../../docs/source-proofs.md");
+    let mut snippets = guide
+        .split("```rust\n")
+        .skip(1)
+        .map(|block| block.split_once("```").unwrap().0);
+    fs::write(p.0.join("src/lib.rt"), snippets.next().unwrap()).unwrap();
+    let source = snippets.next().unwrap();
+    fs::write(p.0.join("src/logic.rt"), source).unwrap();
+    let run = p.run(&[
+        "prove",
+        "--function",
+        "logic::limit",
+        "--emit-smt2",
+        "Limit.smt2",
+    ]);
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(
+        stdout.contains("proved logic::limit")
+            && stdout.contains("call sites only: rattle::math::min"),
+        "{stdout}"
+    );
+    let proof = fs::read_to_string(p.0.join("Limit.smt2")).unwrap();
+    let program = rattle_build::compile(&p.0.join("src/lib.rt")).unwrap();
+    let hash = rattle_build::rattlec::sha256::digest(&program)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    assert!(proof.contains(&hash) && stdout.contains(&hash));
+    assert!(!proof.contains(p.0.to_str().unwrap()));
+    let strict = p.run(&["build"]);
+    assert!(
+        !strict.status.success() && String::from_utf8_lossy(&strict.stderr).contains("unchecked")
+    );
+    assert!(!p.0.join("target").exists());
+
+    // The other helper has the same signature. The bounded result is now false.
+    fs::write(
+        p.0.join("src/logic.rt"),
+        source.replace("math::min", "math::max"),
+    )
+    .unwrap();
+    let run = p.run(&["prove", "--emit-smt2", "Wrong.smt2"]);
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        !run.status.success()
+            && err.contains("logic.rt:2:5:")
+            && err.contains("unproved logic::limit")
+            && err.contains("bounded"),
+        "{err}"
+    );
+    assert!(!p.0.join("Wrong.smt2").exists());
+    assert!(!p.0.join("target").exists());
+}

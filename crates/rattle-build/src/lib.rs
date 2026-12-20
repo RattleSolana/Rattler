@@ -110,6 +110,15 @@ pub fn build(source: &Path, name: &str, policy: WarningPolicy) -> Result<Build, 
     })
 }
 
+/// Check source contracts with the same module reader as a build. This
+/// never creates a program, keypair or IDL on disk. Only the explicit
+/// proof command invokes Z3.
+pub fn prove(source: &Path, function: Option<&str>) -> Result<rattlec::prove::Report, String> {
+    let (root_name, src) = root(source)?;
+    rattlec::prove::prove_files(&root_name, &src, &mut reader(source), function)
+        .map_err(|e| render(&root_name, *e))
+}
+
 /// What compiles but is likely a mistake (such as a store into the memory
 /// the generated code uses), rendered like errors; empty when the program
 /// doesn't compile.

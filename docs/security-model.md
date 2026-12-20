@@ -16,12 +16,17 @@ Rattler warns about unused groups, but a conditional load counts as a
 use. Extra accounts beyond the declared fields need their own checks.
 
 A `requires` or `ensures` clause, a proof attribute such as `#[total]`,
-a `ghost` block or a `prove!` statement produces a warning. No prover
-runs. No runtime check comes from that text. New projects reject all
+a `ghost` block or a `prove!` statement produces a warning during a build.
+No runtime check comes from that text. New projects reject all
 compiler warnings. Use `rattle test --strict` for an existing project
 or set `warnings = "deny"` in the `[program]` section of `Rattle.toml`.
 A failed strict build leaves previous artifacts in place. Always check
 the command's exit status.
+
+The separate [`rattle prove` command](source-proofs.md) checks a pure
+subset with Z3. Callers outside the proof must satisfy the assumptions
+themselves. The proof leaves account handling, the compiler's translation
+to sBPF and the deployed program unverified.
 
 ## What the generated checks guarantee
 

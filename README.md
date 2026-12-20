@@ -49,6 +49,7 @@ rattle client                         # target/client/my-amm.ts
 |---|---|
 | `rattle new <name> [--template counter\|blank\|token\|amm\|escrow\|vault\|staking\|multisig]` | a project: Rattle.toml, src/lib.rt, tests, README; every template declares its accounts and instructions, so the compiler writes the IDL |
 | `rattle build [--strict] [--quiet]` | compiles to `target/deploy/<name>.so`; makes the program's keypair on first build; checks and copies the IDL |
+| [`rattle prove [--function module::name] [--emit-smt2 Proof.smt2]`](docs/source-proofs.md) | checks pure source contracts locally with Z3 |
 | `rattle test` | builds, then runs the project's tests (litesvm) against the build |
 | `rattle deploy --cluster devnet --keypair payer.json` | deploys with the upgradeable loader, or upgrades if the program exists; mainnet only with `--i-know-this-is-mainnet` |
 | `rattle verify <program-id> --cluster devnet` | downloads the deployed program and compares it byte for byte with the build |
@@ -65,7 +66,7 @@ rattle client                         # target/client/my-amm.ts
 ## Build warnings
 
 A `requires` or `ensures` clause describes an intended property. The
-Solana compiler generates no proof or runtime check from it. It reports
+ordinary build generates no proof or runtime check from it. It reports
 each unchecked annotation and each unused account group, including in
 imported files. Warnings go to standard error even with `--quiet`.
 
@@ -75,6 +76,10 @@ or `rattle test --strict` to reject every warning on a single run. The same
 flag works on source builds for `bench`, `idl`, `client`, `deploy`, `upgrade`
 and `verify`. An existing IDL or program supplied with `client --idl` or
 `verify --so` cannot be checked for source warnings.
+
+Run [`rattle prove`](docs/source-proofs.md) separately for pure functions.
+It checks callee preconditions and postconditions in the source model
+and leaves the project's build policy unchanged.
 
 For executable rules, see [Accounts](docs/accounts.md#declaring-them-instead)
 and the [security model](docs/security-model.md).

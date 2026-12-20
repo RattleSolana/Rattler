@@ -1,9 +1,19 @@
-//! The smaller commands: `keys`, `idl`, `fmt`, `clean` and `doctor`.
+//! The smaller commands: `prove`, `keys`, `idl`, `fmt`, `clean` and `doctor`.
 
 use crate::project::Project;
 use crate::Opts;
 use solana_signer::Signer;
 use std::process::Command;
+
+/// Check a project's pure source contracts independently of build policy.
+pub fn prove(args: &[String]) -> Result<(), String> {
+    let options = rattle_build::rattlec::prove::Flags::parse(args)
+        .ok_or("usage: rattle prove [--function module::name] [--emit-smt2 Proof.smt2]")?;
+    let project = Project::here()?;
+    let report = rattle_build::prove(&project.source, options.function)?;
+    print!("{}", report.render(options.emit_smt2)?);
+    Ok(())
+}
 
 /// `rattle keys`: the program's id, from its keypair in target/deploy.
 pub fn keys(args: &[String]) -> Result<(), String> {

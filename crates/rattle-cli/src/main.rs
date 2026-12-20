@@ -30,6 +30,9 @@ COMMANDS:
     build [--strict] [--quiet]
                     Compile the project to target/deploy/<name>.so (and copy
                     its IDL to target/idl/<name>.json)
+    prove [--function module::name] [--emit-smt2 Proof.smt2]
+                    Check pure contracts with Z3 and show failing inputs.
+                    No deployment, keypair or cluster access.
     test [--ts]     Build, then run the project's tests in Solana's VM: the
                     Rust tests, or with --ts the TypeScript ones in tests/ts
     bench [--json] [--save <file>] [--baseline <file>] [--max-regression <pct>]
@@ -123,6 +126,7 @@ fn run() -> ExitCode {
         Some("test") => compile::test(&args[1..]),
         Some("bench") => bench::run(&args[1..]),
         Some("deploy") => deploy::run(&args[1..]),
+        Some("prove") => tools::prove(&args[1..]),
         Some("verify") => verify::run(&args[1..]),
         Some("authority") => authority::run(&args[1..]),
         Some("client") => client::run(&args[1..]),
@@ -147,7 +151,7 @@ fn run() -> ExitCode {
     }
 }
 
-const COMMANDS: [&str; 16] = ["new", "build", "test", "bench", "deploy", "upgrade", "verify", "authority", "client", "idl", "fmt", "lsp", "keys", "clean", "doctor", "help"];
+const COMMANDS: [&str; 17] = ["new", "build", "prove", "test", "bench", "deploy", "upgrade", "verify", "authority", "client", "idl", "fmt", "lsp", "keys", "clean", "doctor", "help"];
 
 /// The command closest to a mistyped one, if it's close enough to be a typo.
 fn closest(typed: &str) -> Option<&'static str> {

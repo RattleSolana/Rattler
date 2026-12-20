@@ -6,7 +6,7 @@ exclude = ["std/tests", "examples"]
 resolver = "2"
 
 [workspace.dependencies]
-# The compiler revision includes declaration diagnostics and strict builds.
+# The compiler revision includes strict builds and source proofs.
 # To update, change `rev` and run `cargo update -p rattlec` here and in
 # std/tests, then run the checks in README.md.
-rattlec = { git = "https://github.com/RattleSolana/rattlec", rev = "0a267c90ce2294e2fe6e182d9d79e863d09703ee" }
+rattlec = { git = "https://github.com/RattleSolana/rattlec", rev = "5f2bfc3c0967b9103b782235d6552bd7cc6d0a15" }

@@ -60,6 +60,11 @@ does not prove source properties. To enforce a rule, use a
 [declared check](accounts.md#declaring-them-instead) or write the guard
 in the handler and test both outcomes.
 
+[`rattle prove`](source-proofs.md) uses the compiler's source model and
+the same module loader as the framework's build. It can run in a strict
+project without producing deployment artifacts. The existing `verify`
+command compares bytes with a deployment.
+
 The [security model](security-model.md) describes what the checks cover.
 `rattle::accounts::adopt` makes the loaded accounts available to standard
 library calls. `begin` remains available for programs that read their own
