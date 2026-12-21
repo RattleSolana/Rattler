@@ -37,14 +37,6 @@ const GRACE: u64 = 216_000;
 /// Offset of an SPL Token mint's decimals in its data.
 const MINT_DECIMALS: u64 = 44;
 
-/// An Auction account's first 8 bytes: SHA-256("account:Auction")[..8],
-/// as a little-endian u64 (the IDL's `discriminator`). `withdraw` reads an
-/// auction that may be gone, so it checks this by hand. A test
-/// (`the_hand_copied_discriminator_is_the_compilers`) checks it against
-/// what the compiler writes.
-/// TODO: use `Auction::DISCRIMINATOR` once Rattler is on rattlec v0.5.0.
-const AUCTION_DISCRIMINATOR: u64 = 0x5183_e97e_f2f7_5eda;
-
 #[repr(C)]
 struct Auction {
     seller: Pubkey,
@@ -316,7 +308,7 @@ fn withdraw(a: &mut Withdraw) -> u64 {
     let auction = a.auction as u64;
     let live = cpi::key_eq(auction + cpi::ACC_OWNER, a.program_id)
         && load_u64(auction + cpi::ACC_DATA_LEN) == 8 + Auction::SIZE
-        && load_u64(auction + cpi::ACC_DATA) == AUCTION_DISCRIMINATOR;
+        && load_u64(auction + cpi::ACC_DATA) == Auction::DISCRIMINATOR;
     if live {
         let x = Auction::at(auction + cpi::ACC_DATA + 8);
         if cpi::key_eq(x.highest_bidder.as_ptr() as u64, a.bidder.key.as_ptr() as u64) {

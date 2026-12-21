@@ -1,0 +1,50 @@
+#![dialect(Rust)]
+//! {{name}} quotes a fee in basis points without moving any funds.
+
+mod rattle;
+
+const SCALE: u64 = 10_000;
+
+// The fee is the smallest whole amount covering the fractional charge.
+// Contract arithmetic uses integers of unbounded size.
+fn fee(amount: u64, rate: u64) -> u64
+    requires valid_rate { rate <= SCALE }
+    ensures bounded { result <= amount }
+    ensures covers { result * SCALE >= amount * rate }
+    ensures minimal { (result - 1) * SCALE < amount * rate }
+{
+    rattle::math::bps_up(amount, rate)
+}
+
+#[accounts]
+struct Quote {
+    #[signer]
+    viewer: Account,
+}
+
+#[error]
+enum QuoteError {
+    /// A fee cannot exceed 100 percent.
+    RateTooHigh,
+}
+
+#[event]
+struct Quoted {
+    amount: u64,
+    rate: u64,
+    fee: u64,
+    net: u64,
+}
+
+#[instruction(0)]
+fn quote(a: &Quote, amount: u64, rate: u64) -> u64 {
+    // Enforce the helper's precondition for actual transactions.
+    if rate > SCALE {
+        return QuoteError::RateTooHigh;
+    }
+    let charged = fee(amount, rate);
+    let net = amount - charged;
+    sol::log_u64(charged, net, amount, rate, 0);
+    emit!(Quoted { amount: amount, rate: rate, fee: charged, net: net });
+    0
+}

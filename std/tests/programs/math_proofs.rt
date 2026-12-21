@@ -1,0 +1,86 @@
+#![dialect(Rust)]
+//! Check the bundled math module without imposing a solver on every importer.
+//! Contracts use mathematical integers, including products and result - 1.
+//! Each wrapper specifies the inputs on which the helper must return.
+
+mod rattle;
+
+fn estimate(x: u128) -> u128
+    ensures covers { result * 2 >= x }
+    ensures minimal { (result - 1) * 2 < x }
+{
+    rattle::math::half_up(x)
+}
+
+fn narrow(x: u128) -> u64
+    requires fits { x <= u64::MAX }
+    ensures exact { result == x }
+{
+    rattle::math::narrow(x)
+}
+
+fn bps_up(amount: u64, rate: u64) -> u64
+    requires valid { rate <= 10000 }
+    ensures cap { result <= amount }
+    ensures upper { result * 10000 >= amount * rate }
+    ensures tight { (result - 1) * 10000 < amount * rate }
+{
+    rattle::math::bps_up(amount, rate)
+}
+
+fn bps_down(amount: u64, rate: u64) -> u64
+    requires valid { rate <= 10000 }
+    ensures cap { result <= amount }
+    ensures lower { result * 10000 <= amount * rate }
+    ensures tight { (result + 1) * 10000 > amount * rate }
+{
+    rattle::math::bps_down(amount, rate)
+}
+
+fn mul_div_down(a: u64, b: u64, c: u64) -> u64
+    requires domain { c > 0 && a * b < (2 ^ 64) * c }
+    ensures lower { result * c <= a * b }
+    ensures tight { (result + 1) * c > a * b }
+{
+    rattle::math::mul_div_down(a, b, c)
+}
+
+fn mul_div_up(a: u64, b: u64, c: u64) -> u64
+    requires domain { c > 0 && a * b <= u64::MAX * c }
+    ensures upper { result * c >= a * b }
+    ensures tight { (result - 1) * c < a * b }
+{
+    rattle::math::mul_div_up(a, b, c)
+}
+
+fn down_wide(a: u128, b: u128, c: u128) -> u128
+    requires domain { c > 0 && a * b < 2 ^ 128 }
+    ensures lower { result * c <= a * b }
+    ensures tight { (result + 1) * c > a * b }
+{
+    rattle::math::mul_div_down_128(a, b, c)
+}
+
+fn up_wide(a: u128, b: u128, c: u128) -> u128
+    requires domain { c > 0 && a * b < 2 ^ 128 }
+    ensures upper { result * c >= a * b }
+    ensures tight { (result - 1) * c < a * b }
+{
+    rattle::math::mul_div_up_128(a, b, c)
+}
+
+fn minimum(a: u64, b: u64) -> u64
+    ensures lower { result <= a && result <= b }
+    ensures input { result == a || result == b }
+{
+    rattle::math::min(a, b)
+}
+
+fn maximum(a: u64, b: u64) -> u64
+    ensures upper { result >= a && result >= b }
+    ensures input { result == a || result == b }
+{
+    rattle::math::max(a, b)
+}
+
+fn entrypoint() -> u64 { 0 }

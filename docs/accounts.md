@@ -135,9 +135,10 @@ check and produce a compiler warning.
 | `#[close(to = user)]` | after success, transfer the balance to `user`, clear the data and release ownership |
 
 A declaration alone runs no checks. A manual entry point must call
-`Group::load(input)`. The compiler warns if no call from the entry point
-reaches the loader. A conditional call counts, so ensure each path that
-needs the checks actually runs them. Argument seeds, payer-funded
+`Group::load(input)`. The compiler warns about unused groups and paths
+that can report success without loading any declared group. Confirm
+that each path loads the correct group before using its accounts.
+Argument seeds, payer-funded
 initialisation, resizing and closing require `#[instruction]` dispatch.
 
 Every `Account<T>` starts with its type's discriminator, the first 8 bytes

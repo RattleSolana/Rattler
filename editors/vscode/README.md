@@ -14,7 +14,9 @@ Editor support for Rattle (`.rt`), the language of
   and show compile errors and warnings in the Problems panel and under
   the code. The language server warns about unchecked specifications
   and unused account groups as you type. Projects with `warnings = "deny"`
-  turn these warnings into build errors. The tasks are also under
+  turn these warnings into build errors. With `warnings = "prove"` the
+  build runs Z3 on annotated helpers and rejects remaining warnings.
+  Editor diagnostics alone do not run the solver. The tasks are also under
   *Terminal → Run Task → rattle*, and the `$rattle` problem matcher can be
   used in your own `tasks.json`:
 

@@ -70,6 +70,12 @@ fn entrypoint(input: u64) -> u64 {
         log_u64(min(a, b), max(a, b), mul_div_up_128(a as u128, b as u128, c as u128) as u64, 0, 0);
         return 0;
     }
+    if tag == 21 {
+        // Take both halves directly so we can reach u128::MAX.
+        let v = (word(data, 2) as u128 << 64) | word(data, 1) as u128;
+        log_u64(narrow(isqrt(v)), 0, 0, 0, 0);
+        return 0;
+    }
     if tag == 1 {
         // accounts: flags, lengths, keys
         let n = count(input);

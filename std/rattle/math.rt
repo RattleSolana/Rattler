@@ -68,6 +68,12 @@ pub fn max(a: u64, b: u64) -> u64 {
     if a > b { a } else { b }
 }
 
+/// Half of `x`, rounded up. Adding one before dividing would overflow
+/// on the largest u128.
+pub fn half_up(x: u128) -> u128 {
+    x / 2 + x % 2
+}
+
 /// The integer square root of `v`, rounded down.
 pub fn isqrt(v: u128) -> u128 {
     if v < 2 {
@@ -75,7 +81,7 @@ pub fn isqrt(v: u128) -> u128 {
     }
     // Newton's method from an estimate at or above the root.
     let mut x = v;
-    let mut y = (x + 1) / 2;
+    let mut y = half_up(x);
     while y < x {
         x = y;
         y = (x + v / x) / 2;

@@ -17,12 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
+        id: build-cache
         with:
           path: |
             ~/.cargo/bin/rattle
             tests/target
-          key: rattle-{{version}}-${{ hashFiles('tests/Cargo.lock') }}
-      - name: Install rattle {{version}}
-        run: command -v rattle || cargo install --locked --git https://github.com/RattleSolana/Rattler --tag v{{version}} rattle-cli
+          key: rattle-{{pin}}-${{ hashFiles('tests/Cargo.lock', 'tests/rust-toolchain.toml') }}
+      - name: Install rattle {{pin}}
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/RattleSolana/Rattler {{selector}} {{pin}} rattle-cli
+      # {{proof_setup}}
       - run: rattle test
       - run: rattle bench --baseline bench.json --max-regression 5

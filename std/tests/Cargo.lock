@@ -1925,7 +1925,7 @@ dependencies = [
 [[package]]
 name = "rattlec"
 version = "0.4.0"
-source = "git+https://github.com/RattleSolana/rattlec?rev=5f2bfc3c0967b9103b782235d6552bd7cc6d0a15#5f2bfc3c0967b9103b782235d6552bd7cc6d0a15"
+source = "git+https://github.com/RattleSolana/rattlec?rev=35110d3c13d1686f3be198c75ee42656a5c41c5f#35110d3c13d1686f3be198c75ee42656a5c41c5f"
 
 [[package]]
 name = "redox_syscall"

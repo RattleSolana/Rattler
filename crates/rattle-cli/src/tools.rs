@@ -32,7 +32,7 @@ pub fn keys(args: &[String]) -> Result<(), String> {
 /// `--format anchor` gives it in Anchor's IDL format instead, from the
 /// compiler, with the program's address from its keypair.
 pub fn idl(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["out", "format"], &["strict"])?;
+    let o = Opts::parse(args, &["out", "format"], &["strict", "require-proofs"])?;
     let (project, idl) = crate::compile::with_idl(&o, true)?;
     let text = match o.get("format").unwrap_or("rattle") {
         "rattle" => idl,
@@ -167,7 +167,8 @@ pub fn doctor(args: &[String]) -> Result<(), String> {
     Opts::parse(args, &[], &[])?;
     println!("rattle {} (compiler rattlec {})", env!("CARGO_PKG_VERSION"), rattle_build::compiler_version());
     let mut missing_required = false;
-    let checks: [(&str, &[&str], bool, &str); 4] = [
+    let checks: [(&str, &[&str], bool, &str); 5] = [
+        ("z3", &["-version"], false, "for rattle prove and builds that require proofs"),
         ("cargo", &["--version"], true, "`rattle test` runs the tests with it: https://rustup.rs"),
         ("rustc", &["--version"], true, "comes with cargo: https://rustup.rs"),
         ("node", &["--version"], false, "for generated TypeScript clients: https://nodejs.org"),

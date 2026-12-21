@@ -51,12 +51,18 @@ rattle build     # target/deploy/my-counter.so, and its address
 rattle test      # build, then cargo test --release in tests/
 ```
 
-New projects reject compiler warnings through `warnings = "deny"` under
+The counter project rejects compiler warnings through `warnings = "deny"` under
 `[program]` in `Rattle.toml`. For older projects use `rattle test --strict`
 to try the same policy. An unchecked `requires` or `ensures` needs an
 executable check if the program relies on it. See the
 [security model](security-model.md). To check a pure helper's contract
 separately, try [`rattle prove`](source-proofs.md).
+
+To check source contracts on every build, install Z3 and run
+`rattle new quotes --template fees` in a fresh directory. This template
+sets `warnings = "prove"` and checks an example fee calculation against
+its rounding rules. Run `rattle test` inside `quotes` to execute it in
+the VM as well.
 
 The first build makes `target/deploy/my-counter-keypair.json`: the
 program's address. Keep it, and keep it out of git (the project's

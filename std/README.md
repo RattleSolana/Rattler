@@ -10,7 +10,7 @@ needs, written once and tested in Solana's VM
 | [`pda`](rattle/pda.rt) | seeds, `find`, `is` and `is_with_bump` for program addresses, ready to sign calls with |
 | [`cpi`](rattle/cpi.rt) | system transfer and create account; SPL Token transfer, mint, burn, approve, initialize mint; checked transfer and mint for SPL Token or Token-2022; associated token accounts; and the low-level `meta`, `info`, `call` for any program |
 | [`token`](rattle/token.rt) | SPL Token's `Mint` and `TokenAccount` layouts as structs, and `is_mint`, `is_token_account`, `is_token_account_of` |
-| [`math`](rattle/math.rt) | `mul_div_down`/`up` through u128, basis points rounded either way, `narrow`, `min`, `max`, `isqrt` |
+| [`math`](rattle/math.rt) | `mul_div_down`/`up` through u128, basis points rounded either way, `narrow`, `min`, `max`, `half_up`, `isqrt` |
 | [`logging`](rattle/logging.rt) | labelled logs of values, u128s, keys and accounts |
 | [`sysvar`](rattle/sysvar.rt) | the clock (slot, epoch, Unix time) and rent (the rent-exempt minimum) from their sysvar accounts |
 

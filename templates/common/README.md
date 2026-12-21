@@ -9,7 +9,7 @@ rattle build                                  # target/deploy/{{name}}.so
 rattle test                                   # build, then the tests in Solana's VM
 rattle test --ts                              # the TypeScript tests (tests/ts), through the client
 rattle bench --baseline bench.json            # compute units per instruction, against bench.json
-rattle deploy --cluster devnet --keypair ~/.config/solana/id.json
+rattle deploy --cluster devnet --keypair <payer.json>
 rattle verify <program-id> --cluster devnet   # deployed bytes == this source?
 rattle client                                 # TypeScript client from the IDL
 ```
@@ -19,7 +19,9 @@ on unused account groups, unchecked specifications and other compiler
 warnings. Write runtime rules as executable checks. For example,
 `#[signer]` checks a signature, `#[has_one(authority)]` compares a stored
 authority with that account, and a handler can reject a zero amount.
-A `requires` or `ensures` clause documents a property without enforcing it.
+A `requires` or `ensures` clause adds no runtime check. To check pure
+helpers at build time, install Z3 and use `rattle build --require-proofs`
+after adding contracts. See the [proof guide](https://github.com/RattleSolana/Rattler/blob/main/docs/source-proofs.md).
 
 * `src/lib.rt`: the program. `mod rattle;` loads Rattler's standard library.
 * The IDL (`target/idl/{{name}}.json`, for clients; `rattle idl` prints

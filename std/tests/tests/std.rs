@@ -93,18 +93,20 @@ fn math_rounds_as_documented() {
         let up = p128.div_ceil(c as u128) as u64;
         let bps_down = (a as u128 * b as u128 / 10_000) as u64;
         let bps_up = (a as u128 * b as u128).div_ceil(10_000) as u64;
-        let sqrt = {
-            let mut x = (p128 as f64).sqrt() as u128;
-            while x * x > p128 {
-                x -= 1;
-            }
-            while (x + 1) * (x + 1) <= p128 {
-                x += 1;
-            }
-            x as u64
-        };
+        let sqrt = p128.isqrt() as u64;
         assert!(has(&logs, &logged([down, up, bps_down, bps_up, sqrt])), "{a} {b} {c}: {logs:#?}");
         assert!(has(&logs, &logged([a.min(b), a.max(b), up, 0, 0])), "{logs:#?}");
+    }
+}
+
+#[test]
+fn integer_square_root_handles_the_full_input_range() {
+    let mut t = T::new();
+    let payer = t.payer.pubkey();
+    let square = u128::from(u64::MAX).pow(2);
+    for v in [0u128, 1, 2, 3, 4, 5, 1 << 64, 1 << 127, square - 1, square, square + 1, u128::MAX - 1, u128::MAX] {
+        let logs = t.run(&[21, v as u64, (v >> 64) as u64], vec![AccountMeta::new(payer, true)], &[]).unwrap();
+        assert!(has(&logs, &logged([v.isqrt() as u64, 0, 0, 0, 0])), "{v}: {logs:#?}");
     }
 }
 

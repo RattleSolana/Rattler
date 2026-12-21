@@ -98,7 +98,7 @@ pub fn compare(now: &Value, base: &Value, limit: f64) -> (Vec<String>, bool) {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["save", "baseline", "max-regression"], &["json", "strict"])?;
+    let o = Opts::parse(args, &["save", "baseline", "max-regression"], &["json", "strict", "require-proofs"])?;
     if let Some(p) = o.positional.first() {
         return Err(format!("`rattle bench` takes no arguments (got `{p}`); run it in the project"));
     }

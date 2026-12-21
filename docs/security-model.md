@@ -12,19 +12,23 @@ Rattler and the compiler are young and **not audited**. Use them on devnet.
 The dispatcher loads the `#[accounts]` group named by each
 `#[instruction(N)]` handler. With a manual entry point, call
 `Group::load(input)` on every path that needs those checks.
-Rattler warns about unused groups, but a conditional load counts as a
-use. Extra accounts beyond the declared fields need their own checks.
+Rattler warns when a path could return success without loading a declared
+group. It can follow helper calls and allow early errors. It cannot tell
+which group the operation needs or whether the load precedes every use.
+Extra accounts beyond the declared fields need their own checks.
 
-A `requires` or `ensures` clause, a proof attribute such as `#[total]`,
-a `ghost` block or a `prove!` statement produces a warning during a build.
-No runtime check comes from that text. New projects reject all
-compiler warnings. Use `rattle test --strict` for an existing project
+An ordinary build warns on `requires` and `ensures`, proof attributes
+such as `#[total]`, `ghost` blocks and `prove!` statements. None inserts
+a runtime check. New projects reject compiler warnings. Use
+`rattle test --strict` for an existing project
 or set `warnings = "deny"` in the `[program]` section of `Rattle.toml`.
 A failed strict build leaves previous artifacts in place. Always check
 the command's exit status.
 
-The separate [`rattle prove` command](source-proofs.md) checks a pure
-subset with Z3. Callers outside the proof must satisfy the assumptions
+[`rattle prove`](source-proofs.md) checks a pure subset with Z3. Use
+`warnings = "prove"` or `--require-proofs` to check every annotated
+function as part of the build. That policy still rejects other warnings.
+Callers outside the proof must satisfy the assumptions
 themselves. The proof leaves account handling, the compiler's translation
 to sBPF and the deployed program unverified.
 

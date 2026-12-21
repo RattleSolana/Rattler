@@ -1,0 +1,8 @@
+[program]
+name = "{{name}}"
+source = "src/lib.rt"
+# Require a nonempty set of proven source contracts on every build.
+warnings = "prove"
+
+[test]
+command = "cargo test --release"

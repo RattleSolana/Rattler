@@ -24,7 +24,7 @@ pub const STD: &[(&str, &str)] = &[
     ("sysvar.rt", include_str!("../../../std/rattle/sysvar.rt")),
 ];
 
-/// The compiler's typed CPI helpers, rattlec v0.4.0's `lib/cpi.rt`,
+/// The pinned compiler's typed CPI helpers in `lib/cpi.rt`,
 /// `lib/system.rt` and `lib/token.rt` (unchanged copies; CI checks them
 /// against the pinned compiler). A program loads them from `rattlec/`
 /// next to its root file:
@@ -47,7 +47,19 @@ pub const BUILT_IN: &[(&str, &[(&str, &str)])] = &[("rattle", STD), ("rattlec", 
 /// Reads a program's files: from disk, or, for a `rattle/` or `rattlec/`
 /// file next to the root that isn't on disk, from the built-in ones.
 fn reader(source: &Path) -> impl FnMut(&str) -> Option<String> {
-    let root_dir = source.parent().map(Path::to_path_buf).unwrap_or_default();
+    // rattlec simplifies ./ and foo/../ before asking for a module. Use
+    // the same spelling for the bundled files, whose directories need
+    // not exist on disk. Preserve leading .. in relative paths.
+    let mut root_dir = std::path::PathBuf::new();
+    for part in source.parent().unwrap_or(Path::new("")).components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir if root_dir.file_name().is_some() => {
+                root_dir.pop();
+            }
+            _ => root_dir.push(part),
+        }
+    }
     move |name: &str| -> Option<String> {
         if let Ok(s) = std::fs::read_to_string(name) {
             return Some(s);
@@ -95,6 +107,8 @@ pub struct Build {
     pub program: Vec<u8>,
     pub declared_idl: String,
     pub warnings: Vec<String>,
+    /// Present only if every source obligation was required and discharged.
+    pub proof: Option<rattlec::prove::Report>,
 }
 
 /// Compile with a warning policy. In strict mode a warning is a build error
@@ -107,12 +121,13 @@ pub fn build(source: &Path, name: &str, policy: WarningPolicy) -> Result<Build, 
         program: rattlec::elf::write(&result.output),
         declared_idl: result.idl(name),
         warnings: result.warnings.into_iter().map(|w| render(&root_name, w)).collect(),
+        proof: result.proof,
     })
 }
 
 /// Check source contracts with the same module reader as a build. This
-/// never creates a program, keypair or IDL on disk. Only the explicit
-/// proof command invokes Z3.
+/// never creates a program, keypair or IDL on disk. Source builds can
+/// require the same checks through [`WarningPolicy::RequireProofs`].
 pub fn prove(source: &Path, function: Option<&str>) -> Result<rattlec::prove::Report, String> {
     let (root_name, src) = root(source)?;
     rattlec::prove::prove_files(&root_name, &src, &mut reader(source), function)

@@ -4,7 +4,7 @@
 //! [program]
 //! name = "counter"          # the .so is target/deploy/counter.so
 //! source = "src/lib.rt"     # optional; this is the default
-//! warnings = "deny"         # optional; defaults to "warn" for existing projects
+//! warnings = "deny"         # "warn" (default), "deny" or "prove"
 //!
 //! [test]
 //! command = "cargo test --release"   # optional; run in tests/
@@ -73,7 +73,8 @@ impl Project {
                     warnings = Some(match v {
                         "deny" => WarningPolicy::Deny,
                         "warn" => WarningPolicy::Warn,
-                        _ => return Err(format!("{}: `warnings` must be \"deny\" or \"warn\"", at())),
+                        "prove" => WarningPolicy::RequireProofs,
+                        _ => return Err(format!("{}: `warnings` must be \"deny\", \"warn\" or \"prove\"", at())),
                     });
                 }
                 ("test", "command") => test_command = Some(v.to_string()),

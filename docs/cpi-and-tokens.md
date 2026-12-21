@@ -137,6 +137,7 @@ matters, with the rounding direction in the name:
 mul_div_down(a, b, c)        // a * b / c, rounded down
 mul_div_up(a, b, c)          // rounded up
 bps_up(amount, 30)           // 0.3%, rounded up (a fee)
+half_up(x)                   // ceil(x / 2) across the full u128 range
 isqrt(x)                     // floor of the square root
 ```
 

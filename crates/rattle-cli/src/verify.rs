@@ -40,9 +40,9 @@ pub fn compare(data: &[u8], built: &[u8]) -> Verdict {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["cluster", "so"], &["strict"])?;
-    if o.has("strict") && o.get("so").is_some() {
-        return Err("--strict needs a source build. Omit --so to compile the project".into());
+    let o = Opts::parse(args, &["cluster", "so"], &["strict", "require-proofs"])?;
+    if (o.has("strict") || o.has("require-proofs")) && o.get("so").is_some() {
+        return Err("this policy needs a source build. Omit --so to compile the project".into());
     }
     let id = o.positional.first().ok_or("`rattle verify` needs the program id")?;
     let id = Address::from_str(id).map_err(|_| format!("`{id}` isn't a Solana address"))?;

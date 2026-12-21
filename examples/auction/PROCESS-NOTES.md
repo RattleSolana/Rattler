@@ -141,9 +141,9 @@ ATK-16's fixes held, and the lamport accounting was exact. Two Low:
   runtime then refuses settle's payment to the seller (ATK-19); a program
   at the winner's key blocks nothing.
 
-The Info items: shill bidding is in spec §7; the hand-copied
-discriminator has a test against the compiler's, and a TODO to use the
-compiler's `Auction::DISCRIMINATOR` once Rattler is on rattlec v0.5.0.
+Spec §7 covers shill bidding. The program now uses the compiler's
+`Auction::DISCRIMINATOR`. A VM test checks that the first eight bytes of
+a new auction are still compatible with the original format.
 
 Both Lows were answers the spec hadn't given to questions the checklist
 asks, extendable deadlines and recipients that can't be paid, and so

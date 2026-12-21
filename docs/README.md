@@ -47,6 +47,7 @@ Rattler is the framework for writing Solana programs in Rattle: the
 | Template | Shows |
 |---|---|
 | `counter` | declared accounts and instructions, an `#[error]` enum, the IDL |
+| [`fees`](../templates/fees) | [required source proofs](source-proofs.md) for rounding, signed requests, a typed quote event and VM tests |
 | `blank` | the start of a program built from requirements: `spec.md`, a reference model, a differential test against it, attack tests, `REVIEW.md` ([the path](building-from-requirements.md)) |
 | `token` | an SPL token whose mint authority is a program address; only the program's upgrade authority may create it |
 | `amm` | a constant-product pool: vaults, signed transfers, rounding in the pool's favour |

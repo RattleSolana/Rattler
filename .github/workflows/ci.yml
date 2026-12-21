@@ -63,7 +63,7 @@ jobs:
     needs: rattle
     runs-on: ubuntu-latest
     env:
-      # The three templates' tests share one build of their dependencies.
+      # The templates share one build of their test dependencies.
       CARGO_TARGET_DIR: ${{ github.workspace }}/template-target
     steps:
       - uses: actions/checkout@v4
@@ -84,10 +84,12 @@ jobs:
           node-version: 22
       # Each project's Rust tests, its TypeScript tests through the generated
       # client, and its compute units against the template's bench.json.
+      - name: Install Z3 for the fees template
+        run: sudo apt-get update && sudo apt-get install -y z3
       - name: Make and test a project from each template
         run: |
           mkdir -p "$RUNNER_TEMP/projects" && cd "$RUNNER_TEMP/projects"
-          for t in counter blank token amm escrow vault staking multisig; do
+          for t in counter blank fees token amm escrow vault staking multisig; do
             rattle new "my-$t" --template "$t"
             (cd "my-$t" && rattle test && rattle test --ts && rattle bench --baseline bench.json && rattle client)
           done

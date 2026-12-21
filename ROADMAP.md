@@ -2,11 +2,13 @@
 
 ## In the current tree
 
-* All eight templates use declared accounts and generated IDLs. The
+* All nine templates use declared accounts and generated IDLs. The
   TypeScript clients include the program's named errors. The test command
   supports both Rust and Node.
-* Builds report unchecked specifications. New projects reject warnings
-  by default. See the [build policy](docs/framework-vs-compiler.md).
+* Projects can require proofs before producing a program. The
+  [fees template](templates/fees) checks rounding with Z3, executes the
+  program in the VM and reads the event with a generated client.
+  See the [build policy](docs/framework-vs-compiler.md).
 
 ## Next
 

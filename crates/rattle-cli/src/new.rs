@@ -1,4 +1,4 @@
-//! `rattle new <name> [--template counter|token|amm|escrow|vault|staking|multisig]`: a project from a
+//! `rattle new <name> [--template <template>]` creates a project from a
 //! template. Templates live in templates/ and are built into the tool;
 //! `{{name}}` and `{{template}}` in them become the project's name and the
 //! template's.
@@ -52,6 +52,18 @@ pub const TEMPLATES: &[(&str, &str, &[(&str, &str)])] = &[
             ("tests/tests/program.rs", include_str!("../../../templates/counter/tests/tests/program.rs")),
             ("bench.json", include_str!("../../../templates/counter/bench.json")),
             ("tests/ts/counter.test.ts", include_str!("../../../templates/counter/tests/ts/counter.test.ts")),
+        ],
+    ),
+    (
+        "fees",
+        "a signed fee quote with rounding contracts checked on every build (requires Z3)",
+        &[
+            ("Rattle.toml", include_str!("../../../templates/fees/Rattle.toml")),
+            ("README.md", include_str!("../../../templates/fees/README.md")),
+            ("src/lib.rt", include_str!("../../../templates/fees/src/lib.rt")),
+            ("tests/tests/program.rs", include_str!("../../../templates/fees/tests/tests/program.rs")),
+            ("tests/ts/fees.test.ts", include_str!("../../../templates/fees/tests/ts/fees.test.ts")),
+            ("bench.json", include_str!("../../../templates/fees/bench.json")),
         ],
     ),
     (
@@ -127,10 +139,25 @@ pub fn create(dir: &Path, name: &str, template: &str) -> Result<(), String> {
     if dir.exists() {
         return Err(format!("{} already exists", dir.display()));
     }
+    let (selector, pin) = match option_env!("RATTLER_REVISION") {
+        Some(id) => ("--rev", id),
+        None => ("--tag", concat!("v", env!("CARGO_PKG_VERSION"))),
+    };
+    let proof_setup = if template == "fees" {
+        "      - run: sudo apt-get update && sudo apt-get install -y z3\n"
+    } else {
+        ""
+    };
     for (path, text) in COMMON.iter().chain(files.iter()) {
         let out = dir.join(path);
         std::fs::create_dir_all(out.parent().unwrap()).map_err(|e| format!("can't create {}: {e}", out.display()))?;
-        let text = text.replace("{{name}}", name).replace("{{template}}", template).replace("{{version}}", env!("CARGO_PKG_VERSION"));
+        let mut text = text.replace("{{name}}", name).replace("{{template}}", template);
+        if *path == ".github/workflows/ci.yml" {
+            text = text
+                .replace("{{selector}}", selector)
+                .replace("{{pin}}", pin)
+                .replace("      # {{proof_setup}}\n", proof_setup);
+        }
         std::fs::write(&out, text).map_err(|e| format!("can't write {}: {e}", out.display()))?;
     }
     Ok(())
@@ -138,7 +165,7 @@ pub fn create(dir: &Path, name: &str, template: &str) -> Result<(), String> {
 
 pub fn run(args: &[String]) -> Result<(), String> {
     let o = Opts::parse(args, &["template"], &[])?;
-    let name = o.positional.first().ok_or("`rattle new` needs a name: `rattle new my-program [--template counter|blank|token|amm|escrow|vault|staking|multisig]`")?;
+    let name = o.positional.first().ok_or("`rattle new` needs a name: `rattle new my-program [--template counter|blank|fees|token|amm|escrow|vault|staking|multisig]`")?;
     let template = o.get("template").unwrap_or("counter");
     create(Path::new(name), name, template)?;
     let about = TEMPLATES.iter().find(|t| t.0 == template).map(|t| t.1).unwrap_or("");

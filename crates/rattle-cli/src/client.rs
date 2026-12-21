@@ -352,9 +352,9 @@ export function explainError(e: unknown): { code: number; name?: string; msg?: s
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &["idl", "out"], &["ts", "strict"])?;
-    if o.has("strict") && o.get("idl").is_some() {
-        return Err("--strict needs a source build. Omit --idl to use the project's IDL".into());
+    let o = Opts::parse(args, &["idl", "out"], &["ts", "strict", "require-proofs"])?;
+    if (o.has("strict") || o.has("require-proofs")) && o.get("idl").is_some() {
+        return Err("this policy needs a source build. Omit --idl to use the project's IDL".into());
     }
     let (text, out_path) = if let Some(path) = o.get("idl") {
         let out = match o.get("out") {

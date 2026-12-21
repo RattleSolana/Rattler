@@ -49,13 +49,15 @@ those warnings even for quiet builds, and takes the policy from
 
 | Setting | Build result on a warning |
 |---|---|
-| `warnings = "deny"` (new projects) | Fail before writing the program, IDL or keypair |
+| `warnings = "deny"` (most templates) | Fail before writing the program, IDL or keypair |
 | `warnings = "warn"` or no setting (existing projects) | Show the warning and continue |
-| `--strict` on any source build | Fail regardless of the project setting |
+| `warnings = "prove"` (fees template) | Require a nonempty set of proven source contracts and reject remaining warnings |
+| `--strict` | Deny warnings for one build. Conflicts with a project that requires proofs. |
+| `--require-proofs` | Check every annotated function and reject other warnings for one build |
 
 The framework uses the same policy for commands that build as part of
 another operation. An external program or IDL has no source diagnostics,
-so `verify --so` and `client --idl` cannot use `--strict`. Strict mode
+so `verify --so` and `client --idl` reject both policy flags. Strict mode
 does not prove source properties. To enforce a rule, use a
 [declared check](accounts.md#declaring-them-instead) or write the guard
 in the handler and test both outcomes.

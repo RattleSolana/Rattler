@@ -1,0 +1,12 @@
+{
+  "instructions": {
+    "quote": {
+      "calls": 48,
+      "max": 766,
+      "median": 669,
+      "min": 662
+    }
+  },
+  "program": "{{name}}",
+  "size": 15552
+}

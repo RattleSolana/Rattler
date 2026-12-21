@@ -25,9 +25,9 @@ USAGE:
     rattle <COMMAND> [OPTIONS]
 
 COMMANDS:
-    new <name> [--template counter|blank|token|amm|escrow|vault|staking|multisig]
+    new <name> [--template counter|blank|fees|token|amm|escrow|vault|staking|multisig]
                     Create a project: Rattle.toml, src/lib.rt, tests, an IDL
-    build [--strict] [--quiet]
+    build [--strict|--require-proofs] [--quiet]
                     Compile the project to target/deploy/<name>.so (and copy
                     its IDL to target/idl/<name>.json)
     prove [--function module::name] [--emit-smt2 Proof.smt2]
@@ -76,8 +76,11 @@ COMMANDS:
     help            Show this
 
 Use --strict with build, test, bench, idl, client, deploy, upgrade or verify
-to fail on warnings, including unchecked proof annotations. New projects
+to fail on warnings, including unchecked proof annotations. Most templates
 set warnings = \"deny\" in [program]. Strict mode requires a source build.
+Use --require-proofs or warnings = \"prove\" to check all annotated functions
+with Z3 before emitting a program. An empty scope or any other warning fails.
+The proof covers the source model. Keep executable guards and VM tests.
 
 Run commands inside a project (a folder with Rattle.toml, or below one).
 Docs: https://github.com/RattleSolana/Rattler/tree/main/docs
@@ -207,12 +210,16 @@ impl Opts {
             let a = &args[i];
             if let Some(flag) = a.strip_prefix("--") {
                 if with_value.contains(&flag) {
-                    let v = args.get(i + 1).ok_or(format!("`--{flag}` needs a value"))?;
+                    let v = args.get(i + 1).filter(|v| !v.is_empty() && !v.starts_with("--"))
+                        .ok_or_else(|| format!("`--{flag}` needs a value"))?;
                     o.pairs.push((flag.to_string(), v.clone()));
                     i += 2;
                     continue;
                 }
                 if switches.contains(&flag) {
+                    if matches!(flag, "strict" | "require-proofs") && (o.has("strict") || o.has("require-proofs")) {
+                        return Err("choose just one build policy, --strict or --require-proofs".into());
+                    }
                     o.switches.push(flag.to_string());
                     i += 1;
                     continue;

@@ -53,9 +53,9 @@ All are fixed; see [PROCESS-NOTES.md](PROCESS-NOTES.md).
       in `create`; the winner's and seller's token accounts are `#[token]`.
       The vault is checked by `has_one(vault)` against the address made at
       create, where the associated token program checked it. The
-      discriminator `withdraw` checks by hand is copied from the IDL; a
-      test (`the_hand_copied_discriminator_is_the_compilers`) checks it
-      against what the compiler writes.
+      discriminator in `withdraw` comes from `Auction::DISCRIMINATOR`.
+      `auction_discriminator_stays_wire_compatible` checks a new account
+      against the original eight bytes.
 - [x] **Relations**: `has_one(seller)`, `has_one(mint)`, `has_one(vault)`
       on settle and return (ATK-2, ATK-7); the winner against
       `highest_bidder` (`WrongWinner`); a bid account's seeds hold its

@@ -10,15 +10,14 @@ use std::process::Command;
 /// Build `target/deploy/<name>.so`, the first program keypair and the IDL.
 /// A strict build checks all source warnings before writing these files.
 pub fn run(args: &[String]) -> Result<Project, String> {
-    let o = Opts::parse(args, &[], &["quiet", "strict"])?;
+    let o = Opts::parse(args, &[], &["quiet", "strict", "require-proofs"])?;
     if let Some(p) = o.positional.first() {
         return Err(format!("`rattle build` takes no arguments (got `{p}`); run it in the project"));
     }
     build(&o, o.has("quiet"))
 }
 
-/// All commands that compile source use the same project policy. The
-/// command line can make it stricter but cannot weaken it.
+/// All commands that compile source use the same project policy.
 pub fn build(opts: &Opts, quiet: bool) -> Result<Project, String> {
     build_project(opts, quiet).map(|(project, _)| project)
 }
@@ -33,9 +32,25 @@ pub fn with_idl(opts: &Opts, quiet: bool) -> Result<(Project, String), String> {
 
 fn build_project(opts: &Opts, quiet: bool) -> Result<(Project, Option<String>), String> {
     let project = Project::here()?;
-    let policy = if opts.has("strict") { rattle_build::WarningPolicy::Deny } else { project.warnings };
+    use rattle_build::WarningPolicy;
+    let policy = if opts.has("require-proofs") {
+        WarningPolicy::RequireProofs
+    } else if opts.has("strict") {
+        if project.warnings == WarningPolicy::RequireProofs {
+            return Err("--strict conflicts with warnings = \"prove\". Omit --strict to check the project's proofs".into());
+        }
+        WarningPolicy::Deny
+    } else {
+        project.warnings
+    };
     let result = rattle_build::build(&project.source, &project.name, policy)?;
     let so = result.program;
+    if let Some(report) = result.proof {
+        // Keep IDL and benchmark output machine-readable.
+        if !opts.has("quiet") {
+            eprint!("{}", report.render(None)?);
+        }
+    }
     // Warnings go to stderr even with --quiet and machine-readable output.
     for w in result.warnings {
         eprintln!("{}: {w}", crate::style::warn("warning"));
@@ -91,7 +106,7 @@ fn rel(project: &Project, p: &Path) -> String {
 /// set to the built program's path. With `--ts`, the TypeScript tests in
 /// tests/ts/ instead, against the generated client.
 pub fn test(args: &[String]) -> Result<(), String> {
-    let o = Opts::parse(args, &[], &["ts", "strict"])?;
+    let o = Opts::parse(args, &[], &["ts", "strict", "require-proofs"])?;
     if o.has("ts") {
         let (project, idl) = with_idl(&o, false)?;
         return ts_tests(&project, &idl, &o.positional);
