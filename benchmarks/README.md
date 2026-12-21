@@ -1,5 +1,7 @@
 # How the compiler changes a Rattler program
 
+![Program size reductions for eight Rattler templates, with values in the table below](program-size.png)
+
 We built the same template sources with
 [rattlec v0.4.0](https://github.com/RattleSolana/rattlec/tree/v0.4.0)
 and [`35110d3`](https://github.com/RattleSolana/rattlec/commit/35110d3c13d1686f3be198c75ee42656a5c41c5f).
@@ -65,3 +67,7 @@ diff -u benchmarks/results.json target/comparison.json
 The runner builds projects in a temporary directory and removes them
 afterwards. Set `CARGO_TARGET_DIR` to reuse compiled test dependencies.
 No deployment, cluster or payer is needed.
+
+To regenerate the figure from the recorded results, run
+`node benchmarks/chart.mjs | rsvg-convert -o benchmarks/program-size.png`.
+The table includes exact byte counts before rounding.
