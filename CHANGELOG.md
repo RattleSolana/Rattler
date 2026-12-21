@@ -2,13 +2,32 @@
 
 ## Unreleased
 
+### Program size and compute
+
+* The eight existing templates compile to 417,200 bytes in total,
+  down from 444,472 with rattlec v0.4.0. Across 562 successful calls
+  per compiler, 24 instruction types used fewer median compute units
+  and nine were unchanged. The new fees template was unchanged on
+  both measures. See the [comparison and reproduction steps](benchmarks/).
+
+### Standard library
+
+* Fixed `rattle::math::isqrt(u128::MAX)`. The initial estimate used to
+  overflow before the first iteration. It now calls `half_up`, which
+  divides before rounding. A VM test compares 13 inputs with Rust's
+  integer square root, including the largest `u128`.
+
 ### Security
 
-* Pinned the compiler to `5f2bfc3`. Unchecked specifications and
+* Pinned the compiler to [`35110d3`](https://github.com/RattleSolana/rattlec/commit/35110d3c13d1686f3be198c75ee42656a5c41c5f). Unchecked specifications and
   unused account groups produce warnings with source locations. Invalid
   declarations fail even in projects that allow warnings.
-* All source builds support `--strict`. New projects deny warnings through
-  `Rattle.toml`. Existing projects show warnings by default, including
+* Manual entry points warn when they can return success without loading
+  declared accounts. Sibling imports keep local build paths out of
+  compiled panic messages. The auction now uses `Auction::DISCRIMINATOR`
+  and tests the resulting account bytes against the original format.
+* All source builds support `--strict`. New projects reject warnings
+  through `Rattle.toml`. Existing projects show warnings by default, including
   in quiet builds. See [build policy](docs/framework-vs-compiler.md).
 * The CLI uses the program, diagnostics and declared interface from one
   compilation. IDL commands, clients, TypeScript tests and benchmarks
@@ -18,6 +37,15 @@
 
 ### Source proofs
 
+* Use `--require-proofs` on a source build or `warnings = "prove"` in
+  `Rattle.toml`. The build requires a nonempty set of checked contracts
+  and stops on an unproved property or other warning before writing
+  files. The [standard library tests](docs/source-proofs.md#integer-square-root)
+  check 41 obligations over ten math helpers, including `u128` rounding.
+* [`rattle new quotes --template fees`](templates/fees) generates a
+  proof-checked quote program, VM tests, a TypeScript event test and
+  a compute baseline. CI generated from a Git build installs that CLI
+  revision. The fees workflow also installs Z3.
 * [`rattle prove`](docs/source-proofs.md) checks contracts of pure
   functions with Z3, using the same sources and standard library as a
   project build. Use `--function` to select a function and `--emit-smt2`

@@ -2,29 +2,29 @@
   "instructions": {
     "create": {
       "calls": 11,
-      "max": 49188,
-      "median": 41679,
-      "min": 38679
+      "max": 49062,
+      "median": 41553,
+      "min": 38553
     },
     "deposit": {
       "calls": 7,
-      "max": 3855,
-      "median": 3855,
-      "min": 3855
+      "max": 3790,
+      "median": 3790,
+      "min": 3790
     },
     "swap": {
       "calls": 2,
-      "max": 8898,
-      "median": 8889,
-      "min": 8889
+      "max": 8789,
+      "median": 8780,
+      "min": 8780
     },
     "withdraw": {
       "calls": 1,
-      "max": 5574,
-      "median": 5574,
-      "min": 5574
+      "max": 5502,
+      "median": 5502,
+      "min": 5502
     }
   },
   "program": "{{name}}",
-  "size": 57952
+  "size": 55624
 }

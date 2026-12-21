@@ -8,17 +8,17 @@
     },
     "open": {
       "calls": 10,
-      "max": 10848,
-      "median": 6348,
-      "min": 4848
+      "max": 10468,
+      "median": 5968,
+      "min": 4468
     },
     "withdraw": {
       "calls": 4,
-      "max": 7029,
-      "median": 2529,
-      "min": 2529
+      "max": 6998,
+      "median": 2498,
+      "min": 2498
     }
   },
   "program": "{{name}}",
-  "size": 36664
+  "size": 34680
 }

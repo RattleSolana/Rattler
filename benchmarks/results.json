@@ -1,0 +1,536 @@
+{
+  "counter": {
+    "before": {
+      "bytes": 17384,
+      "sha256": "89da7c5c0d75da5c46f80ca948334348c3c230bb388d7672836d08e6d3b015aa",
+      "instructions": {
+        "initialize": {
+          "calls": 7,
+          "median": 3286,
+          "min": 3286,
+          "max": 4424
+        },
+        "increment": {
+          "calls": 5,
+          "median": 559,
+          "min": 559,
+          "max": 559
+        }
+      }
+    },
+    "after": {
+      "bytes": 16224,
+      "sha256": "2912cec56c0ce68bab107a06b9bb599bdd0e48e3daa6e0be7df83c7b9dbfd4b4",
+      "instructions": {
+        "initialize": {
+          "calls": 7,
+          "median": 2973,
+          "min": 2973,
+          "max": 4114
+        },
+        "increment": {
+          "calls": 5,
+          "median": 559,
+          "min": 559,
+          "max": 559
+        }
+      }
+    }
+  },
+  "blank": {
+    "before": {
+      "bytes": 19576,
+      "sha256": "d80ffc724b1f402f3276210d6302a01aa16d3fc158a60920d32e2fb1c900b30a",
+      "instructions": {
+        "open": {
+          "calls": 79,
+          "median": 6328,
+          "min": 4828,
+          "max": 19828
+        },
+        "add": {
+          "calls": 98,
+          "median": 291,
+          "min": 291,
+          "max": 291
+        },
+        "sub": {
+          "calls": 47,
+          "median": 288,
+          "min": 288,
+          "max": 288
+        }
+      }
+    },
+    "after": {
+      "bytes": 17752,
+      "sha256": "f3cecaa51e3a9df9f81f3df27b4b36a1d724e094c58b6e3841505b3e0d68cd16",
+      "instructions": {
+        "open": {
+          "calls": 79,
+          "median": 5948,
+          "min": 4448,
+          "max": 19448
+        },
+        "add": {
+          "calls": 98,
+          "median": 291,
+          "min": 291,
+          "max": 291
+        },
+        "sub": {
+          "calls": 47,
+          "median": 288,
+          "min": 288,
+          "max": 288
+        }
+      }
+    }
+  },
+  "token": {
+    "before": {
+      "bytes": 72056,
+      "sha256": "e106b6ebb0ba1591eb2738cbeb2990470e66ccdb0d70593a03e6435c5aa92bc5",
+      "instructions": {
+        "create": {
+          "calls": 9,
+          "median": 13736,
+          "min": 12236,
+          "max": 25736
+        },
+        "open": {
+          "calls": 7,
+          "median": 20545,
+          "min": 17545,
+          "max": 22045
+        },
+        "mint": {
+          "calls": 3,
+          "median": 11597,
+          "min": 7097,
+          "max": 16097
+        },
+        "transfer": {
+          "calls": 1,
+          "median": 2104,
+          "min": 2104,
+          "max": 2104
+        }
+      }
+    },
+    "after": {
+      "bytes": 66848,
+      "sha256": "16ce03cfda526246fddb4dd4b70b29adef9c356f2ec486281ec13c9eb288afd4",
+      "instructions": {
+        "create": {
+          "calls": 9,
+          "median": 13203,
+          "min": 11703,
+          "max": 25203
+        },
+        "open": {
+          "calls": 7,
+          "median": 20498,
+          "min": 17498,
+          "max": 21998
+        },
+        "mint": {
+          "calls": 3,
+          "median": 11507,
+          "min": 7007,
+          "max": 16007
+        },
+        "transfer": {
+          "calls": 1,
+          "median": 2037,
+          "min": 2037,
+          "max": 2037
+        }
+      }
+    }
+  },
+  "amm": {
+    "before": {
+      "bytes": 58200,
+      "sha256": "61a0fe378779b76839c0d1c3197354e0227cfb51acc6eb94bfdac2ccbeaab71e",
+      "instructions": {
+        "create": {
+          "calls": 11,
+          "median": 41679,
+          "min": 38679,
+          "max": 49188
+        },
+        "deposit": {
+          "calls": 7,
+          "median": 3855,
+          "min": 3855,
+          "max": 3855
+        },
+        "withdraw": {
+          "calls": 1,
+          "median": 5574,
+          "min": 5574,
+          "max": 5574
+        },
+        "swap": {
+          "calls": 2,
+          "median": 8891,
+          "min": 8891,
+          "max": 8900
+        }
+      }
+    },
+    "after": {
+      "bytes": 55624,
+      "sha256": "4fc322cddfd816a5229bbf49485b7c1a27450734378f9319a5e4d63cd741f69f",
+      "instructions": {
+        "create": {
+          "calls": 11,
+          "median": 41553,
+          "min": 38553,
+          "max": 49062
+        },
+        "deposit": {
+          "calls": 7,
+          "median": 3790,
+          "min": 3790,
+          "max": 3790
+        },
+        "withdraw": {
+          "calls": 1,
+          "median": 5502,
+          "min": 5502,
+          "max": 5502
+        },
+        "swap": {
+          "calls": 2,
+          "median": 8780,
+          "min": 8780,
+          "max": 8789
+        }
+      }
+    }
+  },
+  "escrow": {
+    "before": {
+      "bytes": 70112,
+      "sha256": "e8c36b7939a2abe03b388a9bc917696e9f4225b913175230421b29b0b187fbbb",
+      "instructions": {
+        "make": {
+          "calls": 12,
+          "median": 26129,
+          "min": 23129,
+          "max": 32129
+        },
+        "take": {
+          "calls": 2,
+          "median": 6191,
+          "min": 6191,
+          "max": 6191
+        },
+        "cancel": {
+          "calls": 1,
+          "median": 4299,
+          "min": 4299,
+          "max": 4299
+        }
+      }
+    },
+    "after": {
+      "bytes": 64016,
+      "sha256": "6a4dc5b339df21998cd8bca254315fcc047c74589aa360c4b3186175661f7116",
+      "instructions": {
+        "make": {
+          "calls": 12,
+          "median": 25476,
+          "min": 22476,
+          "max": 31476
+        },
+        "take": {
+          "calls": 2,
+          "median": 6028,
+          "min": 6028,
+          "max": 6028
+        },
+        "cancel": {
+          "calls": 1,
+          "median": 4174,
+          "min": 4174,
+          "max": 4174
+        }
+      }
+    }
+  },
+  "vault": {
+    "before": {
+      "bytes": 36760,
+      "sha256": "05f22b72630eb74cfce3f9f6a2d96791d5f12ea19860a866b53fa358e0bddff7",
+      "instructions": {
+        "open": {
+          "calls": 10,
+          "median": 6348,
+          "min": 4848,
+          "max": 10848
+        },
+        "deposit": {
+          "calls": 11,
+          "median": 1822,
+          "min": 1822,
+          "max": 1822
+        },
+        "withdraw": {
+          "calls": 4,
+          "median": 2529,
+          "min": 2529,
+          "max": 7029
+        }
+      }
+    },
+    "after": {
+      "bytes": 34680,
+      "sha256": "f6045607213687bc9d8250ffc39db3b5d11e0b3ccd71bb2966e68e59a19c241d",
+      "instructions": {
+        "open": {
+          "calls": 10,
+          "median": 5968,
+          "min": 4468,
+          "max": 10468
+        },
+        "deposit": {
+          "calls": 11,
+          "median": 1822,
+          "min": 1822,
+          "max": 1822
+        },
+        "withdraw": {
+          "calls": 4,
+          "median": 2498,
+          "min": 2498,
+          "max": 6998
+        }
+      }
+    }
+  },
+  "staking": {
+    "before": {
+      "bytes": 104472,
+      "sha256": "a2dea2b14402bb35da634809ab44b39ad6c696ccd02004fda9869eabaa480b61",
+      "instructions": {
+        "create_pool": {
+          "calls": 20,
+          "median": 41778,
+          "min": 38778,
+          "max": 52278
+        },
+        "fund": {
+          "calls": 13,
+          "median": 2315,
+          "min": 2315,
+          "max": 2540
+        },
+        "open": {
+          "calls": 21,
+          "median": 6530,
+          "min": 5030,
+          "max": 8030
+        },
+        "stake": {
+          "calls": 20,
+          "median": 4571,
+          "min": 4148,
+          "max": 7148
+        },
+        "claim": {
+          "calls": 117,
+          "median": 4302,
+          "min": 4069,
+          "max": 10786
+        },
+        "request_unstake": {
+          "calls": 2,
+          "median": 2733,
+          "min": 2733,
+          "max": 3718
+        },
+        "unstake": {
+          "calls": 4,
+          "median": 8570,
+          "min": 5570,
+          "max": 10070
+        },
+        "emergency_unstake": {
+          "calls": 2,
+          "median": 3815,
+          "min": 3815,
+          "max": 3908
+        }
+      }
+    },
+    "after": {
+      "bytes": 98672,
+      "sha256": "af0038df3429299383fdb0c6e5300aead4347e5a91d6d7bfe1ad1d27603be1a9",
+      "instructions": {
+        "create_pool": {
+          "calls": 20,
+          "median": 41619,
+          "min": 38619,
+          "max": 52119
+        },
+        "fund": {
+          "calls": 13,
+          "median": 2254,
+          "min": 2254,
+          "max": 2479
+        },
+        "open": {
+          "calls": 21,
+          "median": 6107,
+          "min": 4607,
+          "max": 7607
+        },
+        "stake": {
+          "calls": 20,
+          "median": 4490,
+          "min": 4067,
+          "max": 7067
+        },
+        "claim": {
+          "calls": 117,
+          "median": 4245,
+          "min": 4012,
+          "max": 10671
+        },
+        "request_unstake": {
+          "calls": 2,
+          "median": 2711,
+          "min": 2711,
+          "max": 3696
+        },
+        "unstake": {
+          "calls": 4,
+          "median": 8493,
+          "min": 5493,
+          "max": 9993
+        },
+        "emergency_unstake": {
+          "calls": 2,
+          "median": 3815,
+          "min": 3815,
+          "max": 3908
+        }
+      }
+    }
+  },
+  "multisig": {
+    "before": {
+      "bytes": 65912,
+      "sha256": "2e1754d7873f1cab3c9e251a5f5bb0d4936676ccb6d8e22a1d4e943245521f63",
+      "instructions": {
+        "create": {
+          "calls": 20,
+          "median": 5810,
+          "min": 4885,
+          "max": 11292
+        },
+        "propose": {
+          "calls": 18,
+          "median": 9650,
+          "min": 8123,
+          "max": 14150
+        },
+        "approve": {
+          "calls": 2,
+          "median": 459,
+          "min": 459,
+          "max": 488
+        },
+        "execute": {
+          "calls": 4,
+          "median": 5119,
+          "min": 5119,
+          "max": 8119
+        },
+        "cancel": {
+          "calls": 1,
+          "median": 1404,
+          "min": 1404,
+          "max": 1404
+        },
+        "close": {
+          "calls": 1,
+          "median": 1398,
+          "min": 1398,
+          "max": 1398
+        }
+      }
+    },
+    "after": {
+      "bytes": 63384,
+      "sha256": "3acd65900b34dc827683cc422ff3e7f7d8f8435e24d64f5c2435b745e072f40d",
+      "instructions": {
+        "create": {
+          "calls": 20,
+          "median": 5644,
+          "min": 4759,
+          "max": 11147
+        },
+        "propose": {
+          "calls": 18,
+          "median": 9456,
+          "min": 7933,
+          "max": 13956
+        },
+        "approve": {
+          "calls": 2,
+          "median": 459,
+          "min": 459,
+          "max": 488
+        },
+        "execute": {
+          "calls": 4,
+          "median": 5119,
+          "min": 5119,
+          "max": 8119
+        },
+        "cancel": {
+          "calls": 1,
+          "median": 1404,
+          "min": 1404,
+          "max": 1404
+        },
+        "close": {
+          "calls": 1,
+          "median": 1398,
+          "min": 1398,
+          "max": 1398
+        }
+      }
+    }
+  },
+  "fees": {
+    "before": {
+      "bytes": 15552,
+      "sha256": "ec41d03d2fa4206304814ff759cb5c084c582e44146748d0ec89623aafd19f82",
+      "instructions": {
+        "quote": {
+          "calls": 48,
+          "median": 669,
+          "min": 662,
+          "max": 766
+        }
+      }
+    },
+    "after": {
+      "bytes": 15552,
+      "sha256": "ec41d03d2fa4206304814ff759cb5c084c582e44146748d0ec89623aafd19f82",
+      "instructions": {
+        "quote": {
+          "calls": 48,
+          "median": 669,
+          "min": 662,
+          "max": 766
+        }
+      }
+    }
+  }
+}

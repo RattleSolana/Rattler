@@ -2,41 +2,41 @@
   "instructions": {
     "bid": {
       "calls": 205,
-      "max": 14375,
-      "median": 3919,
-      "min": 3875
+      "max": 14294,
+      "median": 3838,
+      "min": 3794
     },
     "create": {
       "calls": 247,
-      "max": 48562,
-      "median": 26062,
-      "min": 23062
+      "max": 48093,
+      "median": 25593,
+      "min": 22593
     },
     "open_bid": {
       "calls": 299,
-      "max": 19934,
-      "median": 6434,
-      "min": 4934
+      "max": 19700,
+      "median": 6200,
+      "min": 4700
     },
     "return_lot": {
       "calls": 115,
-      "max": 27690,
-      "median": 8190,
-      "min": 6690
+      "max": 27580,
+      "median": 8080,
+      "min": 6580
     },
     "settle": {
       "calls": 74,
-      "max": 31305,
-      "median": 11805,
-      "min": 8805
+      "max": 31184,
+      "median": 11684,
+      "min": 8684
     },
     "withdraw": {
       "calls": 169,
-      "max": 17271,
-      "median": 2271,
-      "min": 2210
+      "max": 17205,
+      "median": 2205,
+      "min": 2160
     }
   },
   "program": "auction",
-  "size": 105048
+  "size": 94848
 }

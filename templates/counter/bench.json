@@ -8,11 +8,11 @@
     },
     "initialize": {
       "calls": 7,
-      "max": 4424,
-      "median": 3286,
-      "min": 3286
+      "max": 4114,
+      "median": 2973,
+      "min": 2973
     }
   },
   "program": "{{name}}",
-  "size": 17384
+  "size": 16224
 }
